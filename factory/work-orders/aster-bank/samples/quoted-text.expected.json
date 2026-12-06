@@ -1,0 +1,29 @@
+{
+  "tags": [
+    "quotes"
+  ],
+  "note": "Descriptions with commas are quoted.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-07-16",
+      "amount": -34.99,
+      "description": "AMAZON EU, LUXEMBOURG"
+    },
+    {
+      "date": "2027-07-19",
+      "amount": -18.50,
+      "description": "BOL.COM"
+    },
+    {
+      "date": "2027-07-23",
+      "amount": 34.99,
+      "description": "REFUND, AMAZON EU"
+    },
+    {
+      "date": "2027-07-27",
+      "amount": -56.10,
+      "description": "JUMBO, UTRECHT"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "tags": [
+    "header"
+  ],
+  "note": "The bank moved the description to the front.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-09-10",
+      "amount": -15.00,
+      "description": "NS GROEP"
+    },
+    {
+      "date": "2027-09-12",
+      "amount": -44.90,
+      "description": "JUMBO, UTRECHT"
+    }
+  ]
+}

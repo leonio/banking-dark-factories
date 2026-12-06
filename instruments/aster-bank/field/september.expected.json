@@ -1,0 +1,24 @@
+{
+  "tags": [
+    "basic"
+  ],
+  "note": "Next month.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-09-01",
+      "amount": -1150.00,
+      "description": "RENT SEPTEMBER"
+    },
+    {
+      "date": "2027-09-06",
+      "amount": -61.75,
+      "description": "ALBERT HEIJN 1043"
+    },
+    {
+      "date": "2027-09-25",
+      "amount": 2850.00,
+      "description": "SALARY SEPTEMBER"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "tags": [
+    "thousands"
+  ],
+  "note": "1,250.00 and more.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-06-20",
+      "amount": -1250.00,
+      "description": "HOLIDAY BOOKING"
+    },
+    {
+      "date": "2027-06-26",
+      "amount": 4100.00,
+      "description": "INSURANCE PAYOUT"
+    }
+  ]
+}

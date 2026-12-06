@@ -1,0 +1,30 @@
+<Project>
+  <!--
+    Central package management: every version is here; projects only say which packages they use.
+
+    Agent Framework core (Microsoft.Agents.AI, .Workflows, .OpenAI) is GA. The A2A client and hosting packages and the
+    A2A SDK itself are PREVIEW; the line keeps all its A2A use in one class (VerifierConnection), so API churn stays
+    there. Microsoft.Extensions.AI is the IChatClient abstraction everything sits on. Microsoft.Data.Sqlite keeps the
+    records in one portable file per service. OpenTelemetry carries traces, metrics and logs to the Aspire dashboard.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Agents.AI" Version="1.28.0" />
+    <PackageVersion Include="Microsoft.Agents.AI.Workflows" Version="1.28.0" />
+    <PackageVersion Include="Microsoft.Agents.AI.OpenAI" Version="1.28.0" />
+    <PackageVersion Include="Microsoft.Agents.AI.A2A" Version="1.28.0-preview.261106.1" />
+    <PackageVersion Include="Microsoft.Agents.AI.Hosting" Version="1.28.0-preview.261106.1" />
+    <PackageVersion Include="Microsoft.Agents.AI.Hosting.A2A.AspNetCore" Version="1.28.0-preview.261106.1" />
+    <PackageVersion Include="A2A" Version="1.0.0-preview4" />
+    <PackageVersion Include="A2A.AspNetCore" Version="1.0.0-preview4" />
+    <PackageVersion Include="Microsoft.Extensions.AI" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
+  </ItemGroup>
+</Project>

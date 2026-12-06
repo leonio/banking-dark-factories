@@ -1,0 +1,30 @@
+{
+  "tags": [
+    "basic",
+    "balance-row"
+  ],
+  "note": "A normal month.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-04-14",
+      "amount": -38.20,
+      "description": "TESCO STORES 2041"
+    },
+    {
+      "date": "2027-04-16",
+      "amount": 24.99,
+      "description": "REFUND ORDER 4471-22"
+    },
+    {
+      "date": "2027-04-22",
+      "amount": -41.00,
+      "description": "THAMES WATER"
+    },
+    {
+      "date": "2027-04-28",
+      "amount": 2950.00,
+      "description": "SALARY ACME LTD"
+    }
+  ]
+}

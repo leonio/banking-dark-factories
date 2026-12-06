@@ -1,0 +1,19 @@
+{
+  "tags": [
+    "thousands"
+  ],
+  "note": "A salary of more than a thousand.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-09-29",
+      "amount": 3100.00,
+      "description": "GEHALT SEPTEMBER"
+    },
+    {
+      "date": "2027-09-30",
+      "amount": -1250.00,
+      "description": "MIETE; OKTOBER 2027"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "tags": [
+    "basic"
+  ],
+  "note": "Next month.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-09-15",
+      "amount": -38.60,
+      "description": "REWE MARKT KOELN"
+    },
+    {
+      "date": "2027-09-22",
+      "amount": -19.90,
+      "description": "DB VERTRIEB GMBH"
+    }
+  ]
+}

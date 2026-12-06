@@ -1,0 +1,4 @@
+# Everything is text with LF line endings in the repository. The profile engine reads CRLF and LF alike, so a
+# checkout that converts line endings still produces the same statements.
+* text=auto eol=lf
+*.png binary

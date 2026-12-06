@@ -1,0 +1,19 @@
+{
+  "tags": [
+    "amounts"
+  ],
+  "note": "Money in from refunds.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-09-15",
+      "amount": 34.99,
+      "description": "REFUND, AMAZON EU"
+    },
+    {
+      "date": "2027-09-18",
+      "amount": 120.00,
+      "description": "REFUND KLM"
+    }
+  ]
+}

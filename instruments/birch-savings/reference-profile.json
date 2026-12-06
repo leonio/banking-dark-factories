@@ -1,0 +1,16 @@
+{
+  "delimiter": ";",
+  "headerLine": 4,
+  "columns": {
+    "date": "Buchungstag",
+    "description": "Verwendungszweck",
+    "amount": null,
+    "debit": "Soll",
+    "credit": "Haben"
+  },
+  "dateFormats": [ "dd.MM.yyyy" ],
+  "decimalSeparator": ",",
+  "thousandsSeparator": ".",
+  "skipRowsStartingWith": [],
+  "onBadRow": "reject"
+}

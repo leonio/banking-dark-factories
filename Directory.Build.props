@@ -1,0 +1,22 @@
+<Project>
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <!--
+    Source generators instead of runtime reflection, wherever the framework offers one:
+
+      * JSON: every type is serialised through a JsonSerializerContext (ProfileJson, LineJson, VerifierJson).
+        Turning reflection-based serialisation off makes a missed type fail loudly instead of silently falling back.
+      * Configuration: Get<T>() is generated at compile time instead of walking properties with reflection.
+  -->
+  <PropertyGroup>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
+  </PropertyGroup>
+
+</Project>

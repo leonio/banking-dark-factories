@@ -1,0 +1,25 @@
+{
+  "tags": [
+    "basic",
+    "balance-row"
+  ],
+  "note": "A normal month.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-06-13",
+      "amount": -27.35,
+      "description": "SAINSBURYS 0412"
+    },
+    {
+      "date": "2027-06-18",
+      "amount": -63.00,
+      "description": "BRITISH GAS"
+    },
+    {
+      "date": "2027-06-25",
+      "amount": 2950.00,
+      "description": "SALARY ACME LTD"
+    }
+  ]
+}

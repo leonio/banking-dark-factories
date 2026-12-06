@@ -1,0 +1,24 @@
+{
+  "tags": [
+    "thousands"
+  ],
+  "note": "Amounts of a thousand or more: 1.250,00.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-08-14",
+      "amount": 3100.00,
+      "description": "GEHALT AUGUST"
+    },
+    {
+      "date": "2027-08-16",
+      "amount": -1250.00,
+      "description": "MIETE; AUGUST 2027"
+    },
+    {
+      "date": "2027-08-20",
+      "amount": -1049.90,
+      "description": "IKEA KOELN"
+    }
+  ]
+}

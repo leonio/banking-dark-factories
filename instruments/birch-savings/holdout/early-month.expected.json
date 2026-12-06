@@ -1,0 +1,24 @@
+{
+  "tags": [
+    "dates"
+  ],
+  "note": "Days 1 to 12.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-08-02",
+      "amount": -31.75,
+      "description": "REWE MARKT KOELN"
+    },
+    {
+      "date": "2027-08-05",
+      "amount": 212.00,
+      "description": "ERSTATTUNG FINANZAMT"
+    },
+    {
+      "date": "2027-08-09",
+      "amount": -19.90,
+      "description": "DB VERTRIEB GMBH"
+    }
+  ]
+}

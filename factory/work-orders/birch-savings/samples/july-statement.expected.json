@@ -1,0 +1,29 @@
+{
+  "tags": [
+    "quotes"
+  ],
+  "note": "Semicolons inside quoted descriptions.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-07-17",
+      "amount": -780.00,
+      "description": "MIETE; JULI 2027"
+    },
+    {
+      "date": "2027-07-19",
+      "amount": -23.99,
+      "description": "AMAZON EU"
+    },
+    {
+      "date": "2027-07-24",
+      "amount": 23.99,
+      "description": "PAYPAL ERSTATTUNG"
+    },
+    {
+      "date": "2027-07-26",
+      "amount": -8.40,
+      "description": "BAECKEREI MUELLER; KOELN"
+    }
+  ]
+}

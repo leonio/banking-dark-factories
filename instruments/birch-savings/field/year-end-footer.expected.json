@@ -1,0 +1,19 @@
+{
+  "tags": [
+    "footer"
+  ],
+  "note": "The bank added a closing-balance line at the end.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-09-16",
+      "amount": -42.10,
+      "description": "REWE MARKT KOELN"
+    },
+    {
+      "date": "2027-09-23",
+      "amount": 86.20,
+      "description": "ERSTATTUNG KRANKENKASSE"
+    }
+  ]
+}

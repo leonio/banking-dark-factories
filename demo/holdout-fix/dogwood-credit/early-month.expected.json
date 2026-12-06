@@ -1,0 +1,24 @@
+{
+  "tags": [
+    "dates"
+  ],
+  "note": "Days 1 to 12: added by the verifier team after the field run.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-07-02",
+      "amount": -33.10,
+      "description": "TESCO STORES 2041"
+    },
+    {
+      "date": "2027-07-05",
+      "amount": -142.00,
+      "description": "COUNCIL TAX"
+    },
+    {
+      "date": "2027-07-11",
+      "amount": -7.80,
+      "description": "TFL TRAVEL CH"
+    }
+  ]
+}

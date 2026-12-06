@@ -1,0 +1,20 @@
+{
+  "tags": [
+    "thousands",
+    "debit-credit"
+  ],
+  "note": "A refund of more than a thousand.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-08-21",
+      "amount": 1450.00,
+      "description": "REFUND SUNSET TRAVEL"
+    },
+    {
+      "date": "2027-08-24",
+      "amount": -19.99,
+      "description": "NETFLIX.COM"
+    }
+  ]
+}

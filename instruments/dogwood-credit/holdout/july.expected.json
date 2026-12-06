@@ -1,0 +1,25 @@
+{
+  "tags": [
+    "basic",
+    "balance-row"
+  ],
+  "note": "Another month.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-07-16",
+      "amount": -54.20,
+      "description": "SAINSBURYS 0412"
+    },
+    {
+      "date": "2027-07-24",
+      "amount": -7.80,
+      "description": "TFL TRAVEL CH"
+    },
+    {
+      "date": "2027-07-28",
+      "amount": 2950.00,
+      "description": "SALARY ACME LTD"
+    }
+  ]
+}

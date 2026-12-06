@@ -1,0 +1,16 @@
+{
+  "delimiter": ",",
+  "headerLine": 1,
+  "columns": {
+    "date": "Date",
+    "description": "Description",
+    "amount": "Amount",
+    "debit": null,
+    "credit": null
+  },
+  "dateFormats": [ "yyyy-MM-dd" ],
+  "decimalSeparator": ".",
+  "thousandsSeparator": null,
+  "skipRowsStartingWith": [],
+  "onBadRow": "reject"
+}

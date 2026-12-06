@@ -1,0 +1,29 @@
+{
+  "tags": [
+    "dates"
+  ],
+  "note": "Days 1 to 12: a swapped month and day reads without error.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-08-03",
+      "amount": -41.20,
+      "description": "ALBERT HEIJN 1043"
+    },
+    {
+      "date": "2027-08-05",
+      "amount": 2850.00,
+      "description": "SALARY AUGUST"
+    },
+    {
+      "date": "2027-08-09",
+      "amount": -12.80,
+      "description": "NS GROEP"
+    },
+    {
+      "date": "2027-08-11",
+      "amount": -7.45,
+      "description": "KRUIDVAT, AMSTERDAM"
+    }
+  ]
+}

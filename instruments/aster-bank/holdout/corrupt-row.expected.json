@@ -1,0 +1,8 @@
+{
+  "tags": [
+    "bad-rows"
+  ],
+  "note": "An amount of N/A: the file must be refused, not trimmed.",
+  "reject": true,
+  "transactions": []
+}

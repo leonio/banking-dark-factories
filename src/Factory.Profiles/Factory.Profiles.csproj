@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The product and the machine that runs it.
+
+    The factory's product is an import profile: a small JSON document that says how to read one bank's CSV export.
+    The profile engine is a fixed, hand-written, trusted piece of code that applies a profile to a file. Both teams use
+    it: the line to run its dev tests, the verifier to run the holdout and field sets. Nobody ever runs code the
+    factory wrote, because the factory does not write code.
+
+    No package references: this is plain .NET.
+  -->
+
+</Project>

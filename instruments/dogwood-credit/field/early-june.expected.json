@@ -1,0 +1,24 @@
+{
+  "tags": [
+    "dates"
+  ],
+  "note": "The first days of a month.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-06-01",
+      "amount": -52.10,
+      "description": "TESCO STORES 2041"
+    },
+    {
+      "date": "2027-06-03",
+      "amount": 2950.00,
+      "description": "SALARY ACME LTD"
+    },
+    {
+      "date": "2027-06-09",
+      "amount": -41.00,
+      "description": "THAMES WATER"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "delimiter": "tab",
+  "headerLine": 1,
+  "columns": {
+    "date": "Date",
+    "description": "Details",
+    "amount": null,
+    "debit": "Paid out",
+    "credit": "Paid in"
+  },
+  "dateFormats": [ "dd/MM/yyyy" ],
+  "decimalSeparator": ".",
+  "thousandsSeparator": ",",
+  "skipRowsStartingWith": [ "BALANCE BROUGHT FORWARD" ],
+  "onBadRow": "reject"
+}

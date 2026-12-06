@@ -1,0 +1,30 @@
+{
+  "tags": [
+    "basic",
+    "debit-credit"
+  ],
+  "note": "A normal month.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-06-15",
+      "amount": -42.50,
+      "description": "REWE MARKT KOELN"
+    },
+    {
+      "date": "2027-06-16",
+      "amount": 86.20,
+      "description": "ERSTATTUNG KRANKENKASSE"
+    },
+    {
+      "date": "2027-06-21",
+      "amount": -19.90,
+      "description": "DB VERTRIEB GMBH"
+    },
+    {
+      "date": "2027-06-28",
+      "amount": -64.00,
+      "description": "STADTWERKE KOELN"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "tags": [
+    "header"
+  ],
+  "note": "The bank added a Category column at the end.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-08-25",
+      "amount": -9.99,
+      "description": "HEMA"
+    },
+    {
+      "date": "2027-08-27",
+      "amount": 500.00,
+      "description": "SALARY BONUS"
+    }
+  ]
+}

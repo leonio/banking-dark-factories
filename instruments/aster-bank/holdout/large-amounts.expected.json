@@ -1,0 +1,24 @@
+{
+  "tags": [
+    "amounts"
+  ],
+  "note": "Five-figure amounts, no thousands separator.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-08-16",
+      "amount": -12500.00,
+      "description": "AUTOHUIS DE VRIES"
+    },
+    {
+      "date": "2027-08-20",
+      "amount": 4000.00,
+      "description": "BONUS Q2"
+    },
+    {
+      "date": "2027-08-24",
+      "amount": 1234.56,
+      "description": "TAX REFUND"
+    }
+  ]
+}

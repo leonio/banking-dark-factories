@@ -1,0 +1,8 @@
+{
+  "tags": [
+    "bad-rows"
+  ],
+  "note": "A row with Paid out and Paid in: refuse the file.",
+  "reject": true,
+  "transactions": []
+}

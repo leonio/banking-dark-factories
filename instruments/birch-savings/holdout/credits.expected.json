@@ -1,0 +1,24 @@
+{
+  "tags": [
+    "debit-credit"
+  ],
+  "note": "Money in only: Haben.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-08-17",
+      "amount": 4.12,
+      "description": "GUTSCHRIFT ZINSEN"
+    },
+    {
+      "date": "2027-08-18",
+      "amount": 60.00,
+      "description": "RUECKUEBERWEISUNG"
+    },
+    {
+      "date": "2027-08-23",
+      "amount": 255.00,
+      "description": "KINDERGELD"
+    }
+  ]
+}

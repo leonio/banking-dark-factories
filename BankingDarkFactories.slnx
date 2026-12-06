@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Factory.Profiles/Factory.Profiles.csproj" />
+    <Project Path="src/Factory.Line/Factory.Line.csproj" />
+    <Project Path="src/Factory.ControlRoom/Factory.ControlRoom.csproj" />
+    <Project Path="src/Factory.Verifier/Factory.Verifier.csproj" />
+  </Folder>
+</Solution>

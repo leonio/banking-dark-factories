@@ -1,0 +1,24 @@
+{
+  "tags": [
+    "quotes"
+  ],
+  "note": "Commas and doubled quotes inside quoted descriptions.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-08-17",
+      "amount": -4.50,
+      "description": "COFFEE, TEA \u0026 CO"
+    },
+    {
+      "date": "2027-08-18",
+      "amount": -3.80,
+      "description": "THE \u0022BEAN\u0022 CAFE"
+    },
+    {
+      "date": "2027-08-21",
+      "amount": -6.20,
+      "description": "AH TO GO, CENTRAAL"
+    }
+  ]
+}

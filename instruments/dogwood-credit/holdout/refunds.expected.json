@@ -1,0 +1,24 @@
+{
+  "tags": [
+    "debit-credit"
+  ],
+  "note": "Money in from refunds.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-06-14",
+      "amount": 19.99,
+      "description": "REFUND AMAZON UK"
+    },
+    {
+      "date": "2027-06-21",
+      "amount": 45.00,
+      "description": "REFUND ASOS"
+    },
+    {
+      "date": "2027-06-29",
+      "amount": -12.40,
+      "description": "TESCO STORES 2041"
+    }
+  ]
+}

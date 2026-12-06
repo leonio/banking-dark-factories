@@ -1,0 +1,30 @@
+{
+  "tags": [
+    "basic",
+    "balance-row"
+  ],
+  "note": "Another month.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-05-15",
+      "amount": -7.80,
+      "description": "TFL TRAVEL CH"
+    },
+    {
+      "date": "2027-05-19",
+      "amount": -142.00,
+      "description": "COUNCIL TAX"
+    },
+    {
+      "date": "2027-05-27",
+      "amount": 2950.00,
+      "description": "SALARY ACME LTD"
+    },
+    {
+      "date": "2027-05-30",
+      "amount": -1099.00,
+      "description": "CURRYS PC WORLD"
+    }
+  ]
+}

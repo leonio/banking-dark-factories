@@ -1,0 +1,19 @@
+{
+  "tags": [
+    "quotes"
+  ],
+  "note": "More semicolons inside descriptions.",
+  "reject": false,
+  "transactions": [
+    {
+      "date": "2027-08-25",
+      "amount": -25.00,
+      "description": "SPENDE; ROTES KREUZ"
+    },
+    {
+      "date": "2027-08-27",
+      "amount": -119.40,
+      "description": "VERSICHERUNG; KFZ; Q3"
+    }
+  ]
+}
