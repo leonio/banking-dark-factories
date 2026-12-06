@@ -15,7 +15,8 @@ namespace Factory.Profiles;
     JsonSerializerDefaults.Web,
     WriteIndented = true,
     AllowTrailingCommas = true,
-    ReadCommentHandling = JsonCommentHandling.Skip)]
+    ReadCommentHandling = JsonCommentHandling.Skip,
+    NewLine = "\n")]
 [JsonSerializable(typeof(ImportProfile))]
 [JsonSerializable(typeof(ExpectedImport))]
 [JsonSerializable(typeof(IReadOnlyList<Transaction>))]
