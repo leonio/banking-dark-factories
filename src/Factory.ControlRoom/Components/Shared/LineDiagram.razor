@@ -1,4 +1,4 @@
-@* The line, drawn as the factory floor: lit where people work, dark where nobody does.
+@* The line, drawn as the factory floor: lit where people work, dark where nobody does. Square tiles, Metro style.
 
    Stations light up from the workflow's own ExecutorInvokedEvent, so the diagram shows what the framework is
    actually doing, not what a page thinks it should be doing. A badge counts how often a station ran: more than once
@@ -18,13 +18,13 @@
     </defs>
 
     @* The zones: who is allowed where. *@
-    <rect class="zone lit" x="10" y="34" width="140" height="216" rx="12" />
+    <rect class="zone lit" x="10" y="34" width="140" height="216" />
     <text class="zone-label" x="80" y="24">Analyst</text>
-    <rect class="zone dark" x="160" y="34" width="590" height="216" rx="12" />
+    <rect class="zone dark" x="160" y="34" width="590" height="216" />
     <text class="zone-label dark" x="455" y="24">Lights out: no person inside the line</text>
-    <rect class="zone other" x="760" y="34" width="140" height="216" rx="12" />
+    <rect class="zone other" x="760" y="34" width="140" height="216" />
     <text class="zone-label" x="830" y="24">Verifier team</text>
-    <rect class="zone lit" x="910" y="34" width="140" height="216" rx="12" />
+    <rect class="zone lit" x="910" y="34" width="140" height="216" />
     <text class="zone-label" x="980" y="24">Customers</text>
 
     @* Forward edges. *@
@@ -55,21 +55,21 @@
     {
         int visits = Visits(id);
         <g class="station @Css(id)">
-            <rect x="@x" y="60" width="120" height="64" rx="10" />
+            <rect x="@x" y="60" width="120" height="64" />
             <text class="name" x="@(x + 60)" y="88">@label</text>
             <text class="kind" x="@(x + 60)" y="106">@kind</text>
             @if (visits > 1)
             {
                 <g class="rework">
-                    <circle class="badge" cx="@(x + 116)" cy="62" r="12" />
-                    <text class="badge-text" x="@(x + 116)" y="66">×@visits</text>
+                    <rect class="badge" x="@(x + 96)" y="60" width="24" height="18" />
+                    <text class="badge-text" x="@(x + 108)" y="73">×@visits</text>
                 </g>
             }
         </g>
     }
 
     <g class="station @Css(Stations.Stop)">
-        <rect x="920" y="186" width="120" height="44" rx="10" />
+        <rect x="920" y="186" width="120" height="44" />
         <text class="name" x="980" y="213">Stop</text>
     </g>
 </svg>
