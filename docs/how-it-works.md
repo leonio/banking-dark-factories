@@ -361,8 +361,18 @@ doing rather than what a page assumes. Badges count repeat visits, which means r
 is counted as it is taken.
 
 By design, the control room offers only what people at the edges do: start a work order, run the field set, read the
-verdict. It has no way to read or edit a profile. Even a run's transcript shows the developer's `write_profile` call as
-the product's hash.
+verdict, and at the customers' end use what shipped. Nothing before release shows a profile: even a run's transcript
+shows the developer's `write_profile` call as the product's hash. Nothing anywhere edits one.
+
+The **Releases** page is the customers' end ([`ReleasesPage.razor`](../src/Factory.ControlRoom/Components/Pages/ReleasesPage.razor)).
+For each bank it shows the current release, where it came from (the run, the hash, the holdout verdict, the station
+version), a download of `profile.json`, and a way to try it: on the bank's sample statements or on one uploaded from
+disk, imported by the same engine the tests use. A release is used, not reviewed. If it imports something wrongly, the
+fix goes into the work order, the prompts or the tests, and the line runs again.
+
+The download is a small minimal API endpoint, `GET /releases/{bank}/{run}/profile.json`. It serves only real releases:
+the bank and run id must be safe folder names before any file is touched
+([`ReleaseCatalog.cs`](../src/Factory.Line/Records/ReleaseCatalog.cs)).
 
 ## 11. What this proof of concept leaves out
 

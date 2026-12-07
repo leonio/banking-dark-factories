@@ -23,7 +23,7 @@ docker compose up --build
 
 | Open | What it is |
 |---|---|
-| http://localhost:8080 | The **control room**: start work orders, watch the line, run the field set, read the verdict |
+| http://localhost:8080 | The **control room**: start work orders, watch the line, run the field set, try or download what shipped, read the verdict |
 | http://localhost:18888 | The **Aspire dashboard**: traces, metrics and logs from both services |
 
 Press **Run all work orders**, then open **Verifier** and press **Run the field set**, then open **Verdict**. The
@@ -63,8 +63,8 @@ goes wrong, the fix goes into the work order, the factory or the tests, never in
 
 What makes that safe enough to try:
 
-- **The product is checked, not read.** Tests decide whether a profile ships. The control room shows a profile only by
-  its hash.
+- **The product is checked, not read.** Tests decide whether a profile ships, and until it does the control room shows
+  it only by its hash. Once released it is used, not reviewed: download it to deploy it, or try it on a statement.
 - **The gauge belongs to someone else.** The verifier is a separate service run by another team. The line finds it by
   its [A2A](https://a2a-protocol.org) agent card and pins a hash of its contract, so the gauge cannot change without a
   person noticing.
@@ -91,6 +91,30 @@ What makes that safe enough to try:
 | `IChatClient` middleware: `UseOpenTelemetry`, `DelegatingChatClient` | traces, the token budget, transcripts | [`ChatClientFactory.cs`](src/Factory.Line/Ai/ChatClientFactory.cs) |
 
 [How it works](docs/how-it-works.md) walks through each of these.
+
+## What it looks like
+
+**The verifier** checks itself before it judges anything. Here it reports its own blind spot, and the field run then
+finds the severe escape that came through it.
+
+![The verifier page: 94% calibrated, one blind spot, and the severe escape that came through it](docs/images/verifier.png)
+
+**A run** shows the planner's open questions for the analyst, what each station said, the verifier's verdicts (counts
+and tags only) and every agent's conversation. The product appears only as its hash.
+
+![A run page: the product's hash, the open question, the station feed and the verifier's two verdicts](docs/images/run.png)
+
+**Releases** are the customers' end. Download a profile to deploy it, or try it on a statement. Act 1's release for
+dogwood-credit imports an early-June statement into January, March and September; act 2's, rebuilt by the same line
+after the verifier team added one test case, gets it right.
+
+![Act 1's dogwood-credit release reading 01/06 as 6 January](docs/images/releases-escape.png)
+
+![Act 2's dogwood-credit release reading the same statement correctly](docs/images/releases.png)
+
+**The verdict** turns the evidence into an answer.
+
+![The verdict after act 2: SUPPORTS, every exit criterion met](docs/images/verdict-supports.png)
 
 ## Watching it work
 

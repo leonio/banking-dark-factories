@@ -23,7 +23,7 @@ docker compose up --build
 
 | Adresse | Was es ist |
 |---|---|
-| http://localhost:8080 | Der **Leitstand**: Arbeitsaufträge starten, der Linie zusehen, den Feldlauf starten, das Urteil lesen |
+| http://localhost:8080 | Der **Leitstand**: Arbeitsaufträge starten, der Linie zusehen, den Feldlauf starten, Freigaben ausprobieren oder herunterladen, das Urteil lesen |
 | http://localhost:18888 | Das **Aspire-Dashboard**: Traces, Metriken und Logs beider Dienste |
 
 **Run all work orders** drücken, dann unter **Verifier** auf **Run the field set**, dann **Verdict** öffnen. Der
@@ -63,8 +63,9 @@ Profil: Geht etwas schief, wird der Arbeitsauftrag, die Fabrik oder der Test kor
 
 Was das sicher genug macht, um es zu versuchen:
 
-- **Das Produkt wird geprüft, nicht gelesen.** Tests entscheiden, ob ein Profil ausgeliefert wird. Der Leitstand
-  zeigt ein Profil nur als Hash.
+- **Das Produkt wird geprüft, nicht gelesen.** Tests entscheiden, ob ein Profil ausgeliefert wird, und bis dahin zeigt
+  der Leitstand es nur als Hash. Nach der Freigabe wird es benutzt, nicht begutachtet: herunterladen, um es
+  einzusetzen, oder an einem Kontoauszug ausprobieren.
 - **Das Messgerät gehört jemand anderem.** Der Prüfdienst ist ein eigener Dienst eines anderen Teams. Die Linie findet
   ihn über seine [A2A](https://a2a-protocol.org)-Agentenkarte und pinnt einen Hash seines Vertrags. Das Messgerät kann
   sich also nicht ändern, ohne dass es ein Mensch merkt.
@@ -94,6 +95,31 @@ Was das sicher genug macht, um es zu versuchen:
 | `IChatClient`-Middleware: `UseOpenTelemetry`, `DelegatingChatClient` | Traces, Token-Budget, Gesprächsprotokolle | [`ChatClientFactory.cs`](src/Factory.Line/Ai/ChatClientFactory.cs) |
 
 [So funktioniert es](docs/how-it-works.de.md) geht jeden Punkt durch.
+
+## So sieht es aus
+
+**Der Prüfdienst** prüft sich selbst, bevor er irgendetwas beurteilt. Hier meldet er seinen eigenen blinden Fleck, und
+der Feldlauf findet danach den schweren Durchschlupf, der durch ihn kam.
+
+![Die Seite des Prüfdienstes: 94 % kalibriert, ein blinder Fleck und der schwere Durchschlupf, der durch ihn kam](docs/images/verifier.png)
+
+**Ein Lauf** zeigt die offenen Fragen des Planers an den Analysten, was jede Station gesagt hat, die Urteile des
+Prüfdienstes (nur Anzahlen und Tags) und das Gespräch jedes Agenten. Das Produkt erscheint nur als Hash.
+
+![Eine Laufseite: Hash des Produkts, offene Frage, Ereignisse der Stationen und die zwei Urteile des Prüfdienstes](docs/images/run.png)
+
+**Freigaben** sind das Ende bei den Kunden. Ein Profil herunterladen, um es einzusetzen, oder an einem Kontoauszug
+ausprobieren. Die Freigabe für dogwood-credit aus Akt 1 liest einen Auszug von Anfang Juni als Januar, März und
+September; die aus Akt 2, von derselben Linie neu gebaut, nachdem das Prüfteam einen Testfall ergänzt hat, liest ihn
+richtig.
+
+![Die Freigabe für dogwood-credit aus Akt 1 liest 01/06 als 6. Januar](docs/images/releases-escape.png)
+
+![Die Freigabe für dogwood-credit aus Akt 2 liest denselben Auszug richtig](docs/images/releases.png)
+
+**Das Urteil** macht aus den Belegen eine Antwort.
+
+![Das Urteil nach Akt 2: SUPPORTS, alle Ausstiegskriterien erfüllt](docs/images/verdict-supports.png)
 
 ## Zusehen
 

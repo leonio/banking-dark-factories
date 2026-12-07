@@ -74,6 +74,11 @@ still auf den 6. Januar.
 
 ![Die Seite des Prüfdienstes nach Akt 1: der gemeldete blinde Fleck und der schwere Durchschlupf, der durch ihn kam](images/verifier.png)
 
+**Was ein Kunde sähe.** **Releases** öffnen, bei dogwood-credit *a statement of your own…* wählen und
+`instruments/dogwood-credit/field/early-june.csv` hochladen. Jede Zahlung aus dem Juni landet in einem anderen Monat.
+
+![Die Freigabe aus Akt 1 liest einen Auszug von Anfang Juni als Januar, März und September](images/releases-escape.png)
+
 **5. Das Urteil.** **Verdict** öffnen.
 
 > REJECTS a dark factory for this domain
@@ -113,6 +118,8 @@ zur alten Freigabe. Unter **Verifier** den Feldlauf starten, dann **Verdict** er
 > SUPPORTS a dark factory for this domain
 
 ![Das Urteil nach Akt 2: SUPPORTS](images/verdict-supports.png)
+
+**Releases** öffnen und `early-june.csv` noch einmal hochladen: Die neue Freigabe bucht den Juni im Juni.
 
 ## Danach
 

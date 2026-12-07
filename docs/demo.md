@@ -73,6 +73,11 @@ one reading is valid. On 1 June it silently books the payment on 6 January.
 
 ![The verifier page after act 1: the blind spot it reported, and the severe escape that came through it](images/verifier.png)
 
+**What a customer would see.** Open **Releases** and, under dogwood-credit, choose *a statement of your own…* and pick
+`instruments/dogwood-credit/field/early-june.csv`. Every June payment lands in another month.
+
+![Act 1's release importing an early-June statement into January, March and September](images/releases-escape.png)
+
 **5. The verdict.** Open **Verdict**.
 
 > REJECTS a dark factory for this domain
@@ -111,6 +116,8 @@ release. Run the field set on **Verifier**, then open **Verdict** again:
 > SUPPORTS a dark factory for this domain
 
 ![The verdict after act 2: SUPPORTS](images/verdict-supports.png)
+
+Open **Releases** and upload `early-june.csv` again: the new release books June in June.
 
 ## Afterwards
 

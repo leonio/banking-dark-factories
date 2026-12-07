@@ -374,8 +374,20 @@ Framework tut, nicht was eine Seite annimmt. Plaketten zählen wiederholte Besuc
 zurück zum Entwickler wird gezählt, sobald sie genommen wird.
 
 Mit Absicht bietet der Leitstand nur, was die Menschen an den Rändern tun: einen Arbeitsauftrag starten, den Feldlauf
-starten, das Urteil lesen. Ein Profil lesen oder ändern kann man dort nicht. Selbst das Gesprächsprotokoll eines Laufs
-zeigt den Aufruf `write_profile` des Entwicklers nur als Hash des Produkts.
+starten, das Urteil lesen und am Ende bei den Kunden benutzen, was ausgeliefert wurde. Vor der Freigabe zeigt nichts ein
+Profil: Selbst das Gesprächsprotokoll eines Laufs zeigt den Aufruf `write_profile` des Entwicklers nur als Hash des
+Produkts. Ändern kann man ein Profil nirgends.
+
+Die Seite **Releases** ist das Ende bei den Kunden
+([`ReleasesPage.razor`](../src/Factory.ControlRoom/Components/Pages/ReleasesPage.razor)). Für jede Bank zeigt sie die
+aktuelle Freigabe, ihre Herkunft (Lauf, Hash, Urteil des Holdouts, Stationsversion), einen Download von `profile.json`
+und eine Möglichkeit, sie auszuprobieren: an den Beispielauszügen der Bank oder an einem hochgeladenen Auszug,
+importiert von derselben Maschine, die auch die Tests benutzen. Eine Freigabe wird benutzt, nicht begutachtet. Importiert
+sie etwas falsch, wird der Arbeitsauftrag, der Prompt oder der Test korrigiert, und die Linie läuft erneut.
+
+Der Download ist ein kleiner Minimal-API-Endpunkt, `GET /releases/{bank}/{run}/profile.json`. Er liefert nur echte
+Freigaben aus: Bank und Lauf-ID müssen sichere Ordnernamen sein, bevor eine Datei angefasst wird
+([`ReleaseCatalog.cs`](../src/Factory.Line/Records/ReleaseCatalog.cs)).
 
 ## 11. Was dieser Machbarkeitsnachweis auslässt
 
