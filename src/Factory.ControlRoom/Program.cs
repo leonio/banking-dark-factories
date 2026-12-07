@@ -3,6 +3,7 @@
 //   /            the factory floor: work orders in, the line lighting up station by station, the live feed
 //   /runs/{id}   one run: what each station said, the verifier's verdicts, every agent's conversation
 //   /verifier    the gauge: calibration, blind spots, the field run and its escapes
+//   /releases    the customers' end: download a released profile, or try it on a statement
 //   /verdict     the report card: exit criteria and what the evidence says
 //
 // The Aspire dashboard (http://localhost:18888) is the engineer's view of the same runs: traces, metrics and logs
@@ -11,6 +12,8 @@
 using Factory.ControlRoom;
 using Factory.ControlRoom.Components;
 using Factory.Line;
+using Factory.Line.Records;
+using Microsoft.AspNetCore.Http.HttpResults;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -64,5 +67,13 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+
+// A released profile, as a file to deploy. Only real releases are served; anything else is a 404.
+app.MapGet(
+    "/releases/{bank}/{runId}/profile.json",
+    Results<PhysicalFileHttpResult, NotFound> (string bank, string runId, ReleaseCatalog releases) =>
+        releases.ProfilePath(bank, runId) is { } path
+            ? TypedResults.PhysicalFile(path, "application/json", $"{bank}.profile.json")
+            : TypedResults.NotFound());
 
 await app.RunAsync();

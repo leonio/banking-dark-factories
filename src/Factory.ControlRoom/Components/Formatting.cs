@@ -33,6 +33,12 @@ public static class Formatting
     public static string Clock(DateTimeOffset at) =>
         at.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// A date and time, local to the server: <c>2027-06-01 09:30</c>.
+    /// </summary>
+    public static string Timestamp(DateTimeOffset at) =>
+        at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
     extension(TelemetrySettings telemetry)
     {
         /// <summary>

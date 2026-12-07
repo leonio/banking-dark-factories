@@ -720,3 +720,98 @@ pre {
   right: 0.75rem;
   cursor: pointer;
 }
+
+/* ---- releases ------------------------------------------------------------------------------------------------ */
+
+/* A link that does a button's job: the same flat, square block. */
+a.button {
+  display: inline-block;
+  padding: 0.4rem 1rem;
+  border: 2px solid var(--zinc-600);
+  color: var(--text);
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+a.button:hover { text-decoration: none; }
+
+a.button.primary {
+  border-color: var(--lamp);
+  background: var(--lamp);
+  color: var(--zinc-950);
+}
+
+a.button.primary:hover {
+  border-color: var(--amber-300);
+  background: var(--amber-300);
+}
+
+.release .bank {
+  color: var(--text);
+  font-size: 1.6rem;
+  font-weight: 300;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.facts > div {
+  padding: 0.6rem 0.8rem;
+  background: var(--tile);
+}
+
+.facts .label,
+.try .label {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.try {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.try .label {
+  width: 100%;
+  margin-bottom: 0.1rem;
+}
+
+.upload {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.4rem 1rem;
+  border: 2px dashed var(--zinc-600);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.upload:hover {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+/* The file input itself is hidden; the label around it is what people click. */
+.upload input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.tried { margin-top: 1.2rem; }
+
+.num.in { color: #34d399; }
+.num.out { color: var(--zinc-100); }

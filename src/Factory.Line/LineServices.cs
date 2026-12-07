@@ -23,6 +23,7 @@ public static class LineServices
         public IServiceCollection AddFactoryLine(FactoryOptions options) => services
             .AddSingleton(options)
             .AddSingleton<RunStore>()
+            .AddSingleton<ReleaseCatalog>()
             .AddSingleton<ChatClientFactory>()
             .AddSingleton<StationAgents>()
             .AddSingleton<VerifierClient>()

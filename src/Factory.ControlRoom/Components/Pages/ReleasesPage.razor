@@ -1,0 +1,161 @@
+@page "/releases"
+@implements IDisposable
+@using Factory.Profiles
+@inject ReleaseCatalog Catalog
+@inject FactoryFloor Floor
+@inject FactoryOptions Options
+
+@* The customers' end of the line: what has shipped, as a file to deploy and as something to try. *@
+
+<PageTitle>Releases</PageTitle>
+
+<h1>Releases <span class="who">the customers' end</span></h1>
+<p class="lede">
+    What the line has shipped. A release is used, not reviewed: download it to deploy it, or try it on a statement to
+    see what it imports. If it gets something wrong, the fix goes into the work order, the prompts or the tests, and
+    the line runs again.
+</p>
+
+@if (_releases.Count == 0)
+{
+    <section class="panel">
+        <p class="muted">Nothing released yet. Run a work order on the <a href="">floor</a>.</p>
+    </section>
+}
+
+@foreach (Release release in _releases)
+{
+    ReleaseManifest manifest = release.Manifest;
+    <section class="panel release">
+        <h2>
+            <span class="bank">@release.Bank</span>
+            <a class="button primary" href="@DownloadUrl(manifest)" download>Download profile.json</a>
+        </h2>
+
+        <div class="facts">
+            <div><span class="label">Product</span><code>@manifest.ProfileHash</code></div>
+            <div><span class="label">Built by</span><a href="runs/@manifest.RunId">@manifest.RunId</a></div>
+            <div><span class="label">Accepted</span>@Timestamp(manifest.AcceptedAt)</div>
+            <div>
+                <span class="label">Holdout</span>
+                @manifest.Verdict.Passed of @(manifest.Verdict.Passed + manifest.Verdict.Failed) cases passed
+            </div>
+            <div><span class="label">Stations</span><code>@manifest.StationVersion</code></div>
+        </div>
+
+        <div class="try">
+            <span class="label">Try it on</span>
+            @foreach (TestCase sample in Samples(release.Bank))
+            {
+                <button @onclick="() => TryOn(release, sample.Name, sample.Csv)">@sample.Name</button>
+            }
+            <label class="upload">
+                <InputFile OnChange="file => TryUploadAsync(release, file)" accept=".csv,.tsv,.txt" />
+                <span>a statement of your own…</span>
+            </label>
+        </div>
+
+        @if (_tries.GetValueOrDefault(release.Bank) is { } tried)
+        {
+            <div class="tried">
+                @if (tried.Result.Rejected)
+                {
+                    <p><span class="pill bad">refused</span> <strong>@tried.Source</strong>: @tried.Result.Rejection</p>
+                }
+                else
+                {
+                    IReadOnlyList<Transaction> transactions = tried.Result.Transactions!;
+                    <p>
+                        <span class="pill ok">imported</span>
+                        <strong>@tried.Source</strong>: @transactions.Count transactions,
+                        net @Money(transactions.Sum(transaction => transaction.Amount))
+                    </p>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Description</th>
+                                <th class="num">Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (Transaction transaction in transactions)
+                            {
+                                <tr>
+                                    <td>@transaction.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</td>
+                                    <td>@transaction.Description</td>
+                                    <td class="num @(transaction.Amount < 0 ? "out" : "in")">
+                                        @Money(transaction.Amount)
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    // The largest statement this page will read: generous for a CSV export, small enough to be safe.
+    private const long MaxUpload = 2 * 1024 * 1024;
+
+    private sealed record Tried(string Source, ImportResult Result);
+
+    private IReadOnlyList<Release> _releases = [];
+    private readonly Dictionary<string, Tried> _tries = [];
+    private int _dataVersion = -1;
+
+    protected override void OnInitialized()
+    {
+        Load();
+        Floor.Changed += OnChanged;
+    }
+
+    private void Load()
+    {
+        _dataVersion = Floor.View().DataVersion;
+        _releases = Catalog.Current();
+    }
+
+    // The analyst's samples for the bank: statements anyone may see.
+    private IReadOnlyList<TestCase> Samples(string bank) => WorkOrder.Load(Options.WorkOrders, bank).Samples;
+
+    private void TryOn(Release release, string source, string csv) =>
+        _tries[release.Bank] = new Tried(source, ProfileEngine.Import(release.LoadProfile(), csv));
+
+    private async Task TryUploadAsync(Release release, InputFileChangeEventArgs upload)
+    {
+        try
+        {
+            await using Stream stream = upload.File.OpenReadStream(MaxUpload);
+            using var reader = new StreamReader(stream);
+            TryOn(release, upload.File.Name, await reader.ReadToEndAsync());
+        }
+        catch (IOException tooLarge)
+        {
+            _tries[release.Bank] = new Tried(upload.File.Name, ImportResult.Refused(tooLarge.Message));
+        }
+    }
+
+    // A new release appears when a run finishes; reload then, not on every station event.
+    private void OnChanged()
+    {
+        if (Floor.View().DataVersion != _dataVersion)
+        {
+            InvokeAsync(() =>
+            {
+                Load();
+                StateHasChanged();
+            });
+        }
+    }
+
+    private static string DownloadUrl(ReleaseManifest manifest) =>
+        $"releases/{manifest.Bank}/{manifest.RunId}/profile.json";
+
+    private static string Money(decimal amount) => amount.ToString("#,##0.00", CultureInfo.InvariantCulture);
+
+    public void Dispose() => Floor.Changed -= OnChanged;
+}
