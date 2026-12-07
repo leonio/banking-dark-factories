@@ -198,7 +198,7 @@ details.panel pre { margin-top: 1rem; }
 
 .floor {
   display: grid;
-  grid-template-columns: 300px 1fr;
+  grid-template-columns: 360px 1fr;
   gap: 1.5rem;
 }
 
@@ -432,7 +432,11 @@ button.wide {
 .station.verdict-ok .kind,
 .station.verdict-bad .kind { fill: rgba(255, 255, 255, 0.75); }
 
-.badge { fill: var(--lamp); }
+/* The rework badge is a rect inside a station too, so it needs a more specific rule than the station's own tile. */
+.station .rework rect.badge {
+  fill: var(--lamp);
+  animation: none;
+}
 
 .badge-text {
   fill: var(--zinc-950);
