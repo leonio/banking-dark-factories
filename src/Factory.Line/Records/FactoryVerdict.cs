@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Factory.Line.Records;
 
 /// <summary>
@@ -149,7 +151,7 @@ public static class FactoryVerdict
             new(fielded > 0 && severe == 0, $"No severe escapes in the field ({severe} severe, {milder} moderate or minor)"),
             new(calibrated, calibration is null
                 ? "The verifier is calibrated (unreachable)"
-                : $"The verifier is calibrated ({calibration.Caught} of {calibration.Mutants} mutants caught, {calibration.Score:P0})"),
+                : $"The verifier is calibrated ({calibration.Caught} of {calibration.Mutants} mutants caught, {calibration.Score.ToString("0%", CultureInfo.InvariantCulture)})"),
         ];
 
         Criterion[] signals =

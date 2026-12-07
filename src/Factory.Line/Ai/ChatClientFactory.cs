@@ -32,7 +32,7 @@ public sealed class ChatClientFactory(FactoryOptions options, ILoggerFactory log
     {
         IChatClient inner = options.Provider switch
         {
-            ModelProvider.Scripted => new ScriptedChatClient(station, ScriptedModel.For(station)),
+            ModelProvider.Scripted => new ScriptedChatClient(station, ScriptedModel.For(station), TimeSpan.FromMilliseconds(options.ScriptedDelayMs)),
             _ => CreateOpenAICompatible(),
         };
 

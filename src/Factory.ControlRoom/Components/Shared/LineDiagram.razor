@@ -1,0 +1,125 @@
+@* The line, drawn as the factory floor: lit where people work, dark where nobody does.
+
+   Stations light up from the workflow's own ExecutorInvokedEvent, so the diagram shows what the framework is
+   actually doing, not what a page thinks it should be doing. A badge counts how often a station ran: more than once
+   means rework. The loops underneath count how often each later station sent a candidate back. *@
+
+<svg class="line-diagram" viewBox="0 0 1060 260" role="img" aria-label="The production line">
+    <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead" />
+        </marker>
+    </defs>
+
+    @* The zones: who is allowed where. *@
+    <rect class="zone lit" x="10" y="34" width="140" height="216" rx="12" />
+    <text class="zone-label" x="80" y="24">Analyst</text>
+    <rect class="zone dark" x="160" y="34" width="590" height="216" rx="12" />
+    <text class="zone-label dark" x="455" y="24">Lights out: no person inside the line</text>
+    <rect class="zone other" x="760" y="34" width="140" height="216" rx="12" />
+    <text class="zone-label" x="830" y="24">Verifier team</text>
+    <rect class="zone lit" x="910" y="34" width="140" height="216" rx="12" />
+    <text class="zone-label" x="980" y="24">Customers</text>
+
+    @* Forward edges. *@
+    @for (int i = 0; i < Line.Length - 1; i++)
+    {
+        <line class="edge" x1="@(Line[i].X + 120)" y1="92" x2="@(Line[i + 1].X - 2)" y2="92" marker-end="url(#arrow)" />
+    }
+
+    @* The loops back to the developer: every rework path is drawn, and counted. *@
+    @foreach (Loop loop in Loops)
+    {
+        int count = LoopCount(loop.Marker);
+        <g class="@(count > 0 ? "taken" : "")">
+            <path class="loop" d="@loop.Path" marker-end="url(#arrow)" />
+            <text class="loop-label" x="@loop.LabelX" y="@loop.LabelY">@loop.Label@(count > 0 ? $" ×{count}" : "")</text>
+        </g>
+    }
+
+    @* The stations. *@
+    @foreach ((string id, string label, string kind, int x) in Line)
+    {
+        int visits = Visits(id);
+        <g class="station @Css(id)">
+            <rect x="@x" y="60" width="120" height="64" rx="10" />
+            <text class="name" x="@(x + 60)" y="88">@label</text>
+            <text class="kind" x="@(x + 60)" y="106">@kind</text>
+            @if (visits > 1)
+            {
+                <g class="rework">
+                    <circle class="badge" cx="@(x + 116)" cy="62" r="12" />
+                    <text class="badge-text" x="@(x + 116)" y="66">×@visits</text>
+                </g>
+            }
+        </g>
+    }
+
+    <g class="station @Css(Stations.Stop)">
+        <rect x="920" y="186" width="120" height="44" rx="10" />
+        <text class="name" x="980" y="213">Stop</text>
+    </g>
+</svg>
+
+@code {
+    /// <summary>
+    /// The run to draw, or <see langword="null"/> for an idle line.
+    /// </summary>
+    [Parameter]
+    public RunView? Run { get; set; }
+
+    private const string WorkOrderBox = "work-order";
+
+    private static readonly (string Id, string Label, string Kind, int X)[] Line =
+    [
+        (WorkOrderBox, "Work order", "from the analyst", 20),
+        (Stations.Planner, "Planner", "agent", 170),
+        (Stations.Developer, "Developer", "agent + tools", 320),
+        (Stations.DevTests, "Dev tests", "code", 470),
+        (Stations.Gatekeeper, "Gatekeeper", "code", 620),
+        (Stations.Verifier, "Verifier", "agent over A2A", 770),
+        (Stations.Release, "Release", "code", 920),
+    ];
+
+    private sealed record Loop(string Label, string Marker, string Path, int LabelX, int LabelY);
+
+    // The developer's own events say why it is building again, which is how a loop is counted.
+    private static readonly Loop[] Loops =
+    [
+        new("samples fail", "rework: the samples fail", "M 530 124 C 530 164, 384 164, 384 126", 457, 168),
+        new("refused", "rework: the gatekeeper refused it", "M 680 124 C 680 200, 380 200, 380 126", 530, 196),
+        new("counts + tags", "rework: the verifier rejected it", "M 830 124 C 830 240, 376 240, 376 126", 603, 226),
+    ];
+
+    private int Visits(string id) =>
+        id == WorkOrderBox ? (Run is null ? 0 : 1) : Run?.Visits.GetValueOrDefault(id) ?? 0;
+
+    private int LoopCount(string marker) =>
+        Run?.Feed.Count(e => e.Station == Stations.Developer && e.Message.Contains(marker, StringComparison.Ordinal)) ?? 0;
+
+    private string Css(string id)
+    {
+        if (Run is null)
+        {
+            return "idle";
+        }
+
+        bool done = Run.Outcome is not null;
+        string state = (id, Run.Outcome?.Accepted) switch
+        {
+            (Stations.Release, true) => "done-ok",
+            (Stations.Stop, false) => "done-bad",
+            _ when !done && Run.Active == id => "active",
+            _ when Visits(id) > 0 => "visited",
+            _ => "idle",
+        };
+
+        // The verifier's colour says how its last verdict went.
+        if (id == Stations.Verifier && Run.Feed.LastOrDefault(e => e.Station == Stations.Verifier && e.Message.StartsWith("submission", StringComparison.Ordinal)) is { } verdict)
+        {
+            state += verdict.Message.Contains(": accepted", StringComparison.Ordinal) ? " verdict-ok" : " verdict-bad";
+        }
+
+        return state;
+    }
+}

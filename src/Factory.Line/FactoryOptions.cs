@@ -29,6 +29,11 @@ public sealed class FactoryOptions
     public string? ApiKey { get; set; }
 
     /// <summary>
+    /// How long the scripted model takes to "think", in milliseconds: slow enough for an audience to follow the line.
+    /// </summary>
+    public int ScriptedDelayMs { get; set; } = 600;
+
+    /// <summary>
     /// Price per million input tokens, for the cost figures.
     /// </summary>
     public decimal InputPricePerMillion { get; set; } = 0.25m;

@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Agents.AI.Workflows;
@@ -73,7 +71,7 @@ internal sealed class ReleaseStation(LineRun run) : Executor<Accepted>(Stations.
         string releaseDir = Path.Combine(bankDir, run.RunId);
         Directory.CreateDirectory(releaseDir);
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        string hash = Hash(accepted.Candidate.Profile);
+        string hash = Product.Hash(accepted.Candidate.Profile);
 
         await File.WriteAllTextAsync(Path.Combine(releaseDir, "profile.json"), accepted.Candidate.Profile, cancellationToken);
         await WriteJsonAsync(
@@ -93,12 +91,6 @@ internal sealed class ReleaseStation(LineRun run) : Executor<Accepted>(Stations.
             await JsonSerializer.SerializeAsync(file, value, type, cancellationToken);
         }
     }
-
-    /// <summary>
-    /// What the control room shows instead of the profile: nobody reads the product.
-    /// </summary>
-    public static string Hash(string profile) =>
-        "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(profile)))[..12];
 }
 
 /// <summary>

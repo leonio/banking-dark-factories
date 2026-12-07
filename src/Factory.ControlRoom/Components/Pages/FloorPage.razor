@@ -1,0 +1,158 @@
+@page "/"
+@implements IDisposable
+@inject FactoryFloor Floor
+@inject RunStore Store
+@inject FactoryOptions Options
+
+<PageTitle>Factory floor</PageTitle>
+
+<h1>Factory floor</h1>
+<p class="lede">
+    An analyst's work order goes in on the left. Agents and code stations turn it into an import profile, and a verifier
+    owned by another team decides whether it ships. Nobody reads or edits what the line makes.
+</p>
+
+<div class="floor">
+    <section class="panel intake">
+        <h2>Work orders <span class="who">the analyst's end</span></h2>
+        <ul class="orders">
+            @foreach (OrderInfo order in _orders)
+            {
+                RunRow? latest = _runs.FirstOrDefault(r => r.Bank == order.Bank && r.Finished);
+                <li>
+                    <div>
+                        <strong>@order.Bank</strong>
+                        <small>@order.Samples samples</small>
+                    </div>
+                    <Outcome Run="latest" />
+                    <button @onclick="() => Floor.Enqueue(order.Bank)" disabled="@Busy(order.Bank)">Run</button>
+                </li>
+            }
+        </ul>
+        <button class="primary wide" @onclick="() => Floor.Enqueue(_orders.Select(o => o.Bank))" disabled="@(_view.Current is not null)">
+            Run all work orders
+        </button>
+        @if (_view.Waiting.Count > 0)
+        {
+            <p class="muted">Queued: @string.Join(", ", _view.Waiting)</p>
+        }
+    </section>
+
+    <section class="panel line">
+        @if (_view.Shown is { } run)
+        {
+            <h2>
+                <a href="runs/@run.RunId">@run.RunId</a>
+                @if (run.Outcome is null)
+                {
+                    <span class="pill running">running</span>
+                }
+                else
+                {
+                    <span class="pill @(run.Outcome.Accepted ? "ok" : "bad")">@(run.Outcome.Accepted ? "released" : "stopped")</span>
+                }
+            </h2>
+            <LineDiagram Run="run" />
+            <div class="meta">
+                <span>stations <code>@run.StationVersion</code></span>
+                @if (run.TraceId is { } trace)
+                {
+                    <a href="@($"{Options.Telemetry.DashboardUrl.TrimEnd('/')}/traces/detail/{trace}")" target="_blank" rel="noopener">trace ↗</a>
+                }
+                <a href="runs/@run.RunId">transcript</a>
+            </div>
+            <ol class="feed">
+                @foreach (StationReported e in run.Feed.TakeLast(14))
+                {
+                    <li><span class="chip @e.Station">@e.Station</span> @e.Message</li>
+                }
+            </ol>
+        }
+        else
+        {
+            <h2>The line</h2>
+            <LineDiagram Run="null" />
+            <p class="muted">Idle. Start a work order on the left.</p>
+        }
+    </section>
+</div>
+
+<section class="panel">
+    <h2>Runs</h2>
+    @if (_runs.Count == 0)
+    {
+        <p class="muted">No runs yet.</p>
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr><th>Run</th><th>Bank</th><th>Outcome</th><th class="num">Submissions</th><th class="num">Tokens</th><th class="num">Cost</th><th>Stations</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (RunRow r in _runs)
+                {
+                    <tr>
+                        <td><a href="runs/@r.RunId">@r.RunId</a></td>
+                        <td>@r.Bank</td>
+                        <td><Outcome Run="r" /></td>
+                        <td class="num">@r.Submissions</td>
+                        <td class="num">@r.Tokens.ToString("N0", CultureInfo.InvariantCulture)</td>
+                        <td class="num">@r.Cost.ToString("$0.0000", CultureInfo.InvariantCulture)</td>
+                        <td><code>@r.StationVersion</code></td>
+                        <td>
+                            @if (r.TraceId is { } trace)
+                            {
+                                <a href="@($"{Options.Telemetry.DashboardUrl.TrimEnd('/')}/traces/detail/{trace}")" target="_blank" rel="noopener">trace ↗</a>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+@if (Floor.WorkflowMermaid is { } mermaid)
+{
+    <details class="panel">
+        <summary>The workflow as Agent Framework sees it (<code>WorkflowVisualizer.ToMermaidString</code>)</summary>
+        <pre>@mermaid</pre>
+    </details>
+}
+
+@code {
+    private sealed record OrderInfo(string Bank, int Samples);
+
+    private List<OrderInfo> _orders = [];
+    private IReadOnlyList<RunRow> _runs = [];
+    private FloorView _view = new([], null, null, 0);
+    private int _changes = -1;
+
+    protected override void OnInitialized()
+    {
+        _orders = [.. WorkOrder.List(Options.WorkOrders).Select(bank => new OrderInfo(bank, WorkOrder.Load(Options.WorkOrders, bank).Samples.Count))];
+        Refresh();
+        Floor.Changed += OnChanged;
+    }
+
+    private bool Busy(string bank) => _view.Current?.Bank == bank || _view.Waiting.Contains(bank);
+
+    private void OnChanged() => InvokeAsync(() =>
+    {
+        Refresh();
+        StateHasChanged();
+    });
+
+    private void Refresh()
+    {
+        _view = Floor.View();
+        if (_view.Changes != _changes || _view.Current is not null)
+        {
+            _runs = Store.Runs();
+            _changes = _view.Changes;
+        }
+    }
+
+    public void Dispose() => Floor.Changed -= OnChanged;
+}

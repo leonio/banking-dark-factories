@@ -1,0 +1,26 @@
+@* A run's outcome as a small pill. *@
+
+@if (Run is null)
+{
+    <span class="pill none">no run yet</span>
+}
+else if (!Run.Finished)
+{
+    <span class="pill running">running</span>
+}
+else if (Run.Accepted == true)
+{
+    <span class="pill ok" title="@Run.Reason">released</span>
+}
+else
+{
+    <span class="pill bad" title="@Run.Reason">stopped</span>
+}
+
+@code {
+    /// <summary>
+    /// The run, or <see langword="null"/> when there has not been one.
+    /// </summary>
+    [Parameter]
+    public RunRow? Run { get; set; }
+}

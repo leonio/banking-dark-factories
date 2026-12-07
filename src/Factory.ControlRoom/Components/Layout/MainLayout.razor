@@ -1,0 +1,26 @@
+@inherits LayoutComponentBase
+@inject FactoryOptions Options
+
+<header class="topbar">
+    <div class="brand">
+        <span class="lamp" aria-hidden="true"></span>
+        <span>Banking dark factory</span>
+        <small>control room</small>
+    </div>
+    <nav>
+        <NavLink href="" Match="NavLinkMatch.All">Floor</NavLink>
+        <NavLink href="verifier">Verifier</NavLink>
+        <NavLink href="verdict">Verdict</NavLink>
+        <a href="@Options.Telemetry.DashboardUrl" target="_blank" rel="noopener">Traces ↗</a>
+    </nav>
+</header>
+
+<main class="page">
+    @Body
+</main>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Something went wrong.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">×</span>
+</div>

@@ -1,0 +1,176 @@
+@page "/runs/{RunId}"
+@implements IDisposable
+@inject RunStore Store
+@inject FactoryFloor Floor
+@inject FactoryOptions Options
+
+<PageTitle>@RunId</PageTitle>
+
+@if (_run is null)
+{
+    <h1>@RunId</h1>
+    <p class="lede">No such run. <a href="">Back to the floor.</a></p>
+}
+else
+{
+    <h1>@_run.RunId <Outcome Run="_run" /></h1>
+    <p class="lede">@(_run.Reason ?? "Running.")</p>
+
+    <div class="cards">
+        <div class="card">
+            <span class="label">The product</span>
+            <strong><code>@(_run.ProfileHash ?? "none released")</code></strong>
+            <small>Only its hash is shown. Nobody reads the profile: the tests decide.</small>
+        </div>
+        <div class="card">
+            <span class="label">Model</span>
+            <strong>@_run.Model</strong>
+            <small>@_run.Calls model calls, @_run.Tokens.ToString("N0", CultureInfo.InvariantCulture) tokens, @_run.Cost.ToString("$0.0000", CultureInfo.InvariantCulture)</small>
+        </div>
+        <div class="card">
+            <span class="label">Stations</span>
+            <strong><code>@_run.StationVersion</code></strong>
+            <small>A fingerprint of the prompts: a new one is a factory change.</small>
+        </div>
+        <div class="card">
+            <span class="label">Trace</span>
+            @if (_run.TraceId is { } trace)
+            {
+                <strong><a href="@($"{Options.Telemetry.DashboardUrl.TrimEnd('/')}/traces/detail/{trace}")" target="_blank" rel="noopener">open in Aspire ↗</a></strong>
+            }
+            else
+            {
+                <strong>not exported</strong>
+            }
+            <small>Every station, model call and the verifier's spans, as one trace.</small>
+        </div>
+    </div>
+
+    @if (_run.OpenQuestions.Count > 0)
+    {
+        <section class="panel callout">
+            <h2>Open questions for the analyst</h2>
+            <p class="muted">The planner found gaps in the work order. The line does not wait for answers; it records them.</p>
+            <ul>
+                @foreach (string question in _run.OpenQuestions)
+                {
+                    <li>@question</li>
+                }
+            </ul>
+        </section>
+    }
+
+    <div class="two">
+        <section class="panel">
+            <h2>What the stations said</h2>
+            <ol class="feed tall">
+                @foreach (EventRow e in _events)
+                {
+                    <li><span class="chip @e.Station">@e.Station</span> @e.Message</li>
+                }
+            </ol>
+        </section>
+
+        <section class="panel">
+            <h2>The verifier's verdicts</h2>
+            <p class="muted">Counts and tags: all the line is ever told about the hidden holdout set.</p>
+            @if (_submissions.Count == 0)
+            {
+                <p class="muted">No submissions.</p>
+            }
+            else
+            {
+                <table>
+                    <thead><tr><th>#</th><th>Status</th><th class="num">Passed</th><th class="num">Failed</th><th>Tags of failed cases</th></tr></thead>
+                    <tbody>
+                        @foreach (SubmissionRow s in _submissions)
+                        {
+                            <tr>
+                                <td>@s.Number</td>
+                                <td><span class="pill @(s.Status == "accepted" ? "ok" : "bad")">@s.Status</span></td>
+                                <td class="num">@s.Passed</td>
+                                <td class="num">@s.Failed</td>
+                                <td>@string.Join(", ", s.FailedTags)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </section>
+    </div>
+
+    <section class="panel">
+        <h2>Transcript</h2>
+        <p class="muted">Every instruction, message, tool call and tool result each agent station saw, in order, as the model saw it.</p>
+        @foreach (IGrouping<string, TranscriptRow> station in _transcript.GroupBy(t => t.Station))
+        {
+            <details class="transcript" open="@(station.Key == Stations.Developer)">
+                <summary><span class="chip @station.Key">@station.Key</span> @station.Count() entries</summary>
+                @foreach (TranscriptRow t in station)
+                {
+                    <div class="entry @t.Kind">
+                        <div class="entry-head">
+                            <span class="role">@t.Role</span>
+                            <span class="kind">@t.Kind@(t.Name is null ? "" : $" · {t.Name}")</span>
+                        </div>
+                        @if (t is { Kind: "tool-call", Name: "write_profile" })
+                        {
+                            <pre class="withheld">profile: @Product.Hash(t.Content.StartsWith("profile: ", StringComparison.Ordinal) ? t.Content[9..] : t.Content) (@t.Content.Length characters, not shown: the tests read it, people do not)</pre>
+                        }
+                        else if (t.Content.Length > 600)
+                        {
+                            <details><summary>@t.Content[..160]…</summary><pre>@t.Content</pre></details>
+                        }
+                        else
+                        {
+                            <pre>@t.Content</pre>
+                        }
+                    </div>
+                }
+            </details>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>
+    /// The run to show.
+    /// </summary>
+    [Parameter]
+    public string RunId { get; set; } = "";
+
+    private RunRow? _run;
+    private IReadOnlyList<EventRow> _events = [];
+    private IReadOnlyList<SubmissionRow> _submissions = [];
+    private IReadOnlyList<TranscriptRow> _transcript = [];
+
+    protected override void OnParametersSet()
+    {
+        Load();
+        Floor.Changed -= OnChanged;
+        Floor.Changed += OnChanged;
+    }
+
+    private void Load()
+    {
+        _run = Store.Run(RunId);
+        _events = Store.Events(RunId);
+        _submissions = Store.Submissions(RunId);
+        _transcript = Store.Transcript(RunId);
+    }
+
+    // Follow the run live while it is the one on the floor.
+    private void OnChanged()
+    {
+        if (Floor.View().Current?.RunId == RunId || _run?.Finished == false)
+        {
+            InvokeAsync(() =>
+            {
+                Load();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose() => Floor.Changed -= OnChanged;
+}

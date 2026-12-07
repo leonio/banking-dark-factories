@@ -1,0 +1,166 @@
+@page "/verifier"
+@implements IDisposable
+@inject VerifierClient Verifier
+@inject FactoryFloor Floor
+
+<PageTitle>Verifier</PageTitle>
+
+<h1>The verifier <span class="who">the verifier team's service</span></h1>
+<p class="lede">
+    A gauge owned by another team, reached over A2A. It holds the hidden holdout set and next month's field files, and
+    tells the line only counts and tags. Before it judges anything it checks itself.
+</p>
+
+@if (_board is null)
+{
+    <section class="panel"><p class="muted">@(_loading ? "Asking the verifier…" : "The verifier cannot be reached.")</p></section>
+}
+else
+{
+    CalibrationView c = _board.Calibration;
+    <div class="cards">
+        <div class="card big @(c.Calibrated ? "ok" : "bad")">
+            <span class="label">Calibration</span>
+            <strong>@c.Score.ToString("0%", CultureInfo.InvariantCulture)</strong>
+            <small>@c.Caught of @c.Mutants mutants caught; at least @c.Threshold.ToString("0%", CultureInfo.InvariantCulture) needed. @(c.Calibrated ? "Judging submissions." : "Refusing every submission.")</small>
+        </div>
+        <div class="card">
+            <span class="label">Reference profiles</span>
+            <strong>@(c.ReferencesPass ? "pass" : "FAIL")</strong>
+            <small>A hand-written profile per bank must pass its own holdout, or the holdout is wrong.</small>
+        </div>
+        <div class="card">
+            <span class="label">Instruments</span>
+            <strong><code>@c.Fingerprint</code></strong>
+            <small>Calibrated @c.At.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture). It runs again by itself when a case is added.</small>
+        </div>
+    </div>
+
+    <section class="panel @(c.Survivors.Count > 0 ? "callout" : "")">
+        <h2>Blind spots</h2>
+        <p class="muted">
+            Mutants are copies of each reference profile with one plausible mistake in them. A mutant the holdout cannot
+            tell from the real thing is a blind spot: a mistake that would be accepted.
+        </p>
+        @if (c.Survivors.Count == 0)
+        {
+            <p>None: the holdout catches every mutant.</p>
+        }
+        else
+        {
+            <ul class="survivors">
+                @foreach (string survivor in c.Survivors)
+                {
+                    <li>@survivor</li>
+                }
+            </ul>
+        }
+        @foreach (string problem in c.Problems)
+        {
+            <p class="bad-text">@problem</p>
+        }
+    </section>
+
+    <section class="panel">
+        <h2>
+            Field run
+            <button class="primary" @onclick="RunFieldAsync" disabled="@_running">@(_running ? "Running…" : "Run the field set")</button>
+        </h2>
+        <p class="muted">
+            Each released profile against next month's exports, which nobody on the line has seen. A failure here is an
+            escape: <strong>severe</strong> when money is silently wrong, <strong>minor</strong> when the file is refused
+            loudly.
+        </p>
+        <table>
+            <thead><tr><th>Bank</th><th class="num">Holdout cases</th><th class="num">Submissions</th><th class="num">Accepted</th><th>Field</th></tr></thead>
+            <tbody>
+                @foreach (BankScoreView bank in _board.Banks)
+                {
+                    <tr>
+                        <td>@bank.Bank</td>
+                        <td class="num">@bank.HoldoutCases</td>
+                        <td class="num">@bank.Submissions</td>
+                        <td class="num">@bank.Accepted</td>
+                        <td>
+                            @if (bank.Field is null)
+                            {
+                                <span class="muted">not run</span>
+                            }
+                            else
+                            {
+                                <span>@bank.Field.Passed of @(bank.Field.Passed + bank.Field.Failed) passed</span>
+                                <small class="muted"> release @bank.Field.ReleaseRunId</small>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        @foreach (BankScoreView bank in _board.Banks.Where(b => b.Field is { Escapes.Count: > 0 }))
+        {
+            @foreach (EscapeView escape in bank.Field!.Escapes)
+            {
+                <div class="escape @(escape.Severity?.ToLowerInvariant())">
+                    <span class="pill">@escape.Severity</span>
+                    <strong>@bank.Bank</strong> · @escape.Case <span class="muted">(@string.Join(", ", escape.Tags))</span>
+                    <ul>
+                        @foreach (string detail in escape.Details)
+                        {
+                            <li><code>@detail</code></li>
+                        }
+                    </ul>
+                </div>
+            }
+        }
+    </section>
+}
+
+@code {
+    private ScoreboardView? _board;
+    private bool _loading = true;
+    private bool _running;
+    private int _changes = -1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Floor.Changed += OnChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _changes = Floor.View().Changes;
+        _board = await Verifier.ScoreboardAsync(CancellationToken.None);
+        _loading = false;
+    }
+
+    private async Task RunFieldAsync()
+    {
+        _running = true;
+        try
+        {
+            _board = await Verifier.RunFieldAsync(CancellationToken.None);
+        }
+        finally
+        {
+            _running = false;
+        }
+
+        Floor.Touch();
+    }
+
+    private void OnChanged()
+    {
+        if (Floor.View().Changes != _changes)
+        {
+            InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose() => Floor.Changed -= OnChanged;
+}

@@ -42,7 +42,8 @@ public sealed record ScriptedTurn(string Station, List<ChatMessage> Messages)
 /// </remarks>
 /// <param name="station">The station the client serves.</param>
 /// <param name="script">What the "model" says for a given turn.</param>
-public sealed class ScriptedChatClient(string station, Func<ScriptedTurn, ChatResponse> script) : IChatClient
+/// <param name="delay">How long each answer takes, so people can watch the line work.</param>
+public sealed class ScriptedChatClient(string station, Func<ScriptedTurn, ChatResponse> script, TimeSpan delay) : IChatClient
 {
     /// <inheritdoc />
     public async Task<ChatResponse> GetResponseAsync(
@@ -50,7 +51,7 @@ public sealed class ScriptedChatClient(string station, Func<ScriptedTurn, ChatRe
         ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
+        await Task.Delay(delay, cancellationToken);
         List<ChatMessage> conversation = [.. messages];
         ChatResponse response = script(new ScriptedTurn(station, conversation));
 

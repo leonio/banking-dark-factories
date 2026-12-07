@@ -1,0 +1,121 @@
+@page "/verdict"
+@implements IDisposable
+@inject RunStore Store
+@inject VerifierClient Verifier
+@inject FactoryFloor Floor
+
+<PageTitle>Verdict</PageTitle>
+
+<h1>Verdict</h1>
+<p class="lede">
+    The question is not whether the factory can build profiles, but whether it is safe to build them with nobody
+    reading them. One silent wrong amount or date in the field answers no.
+</p>
+
+@if (_report is { } report)
+{
+    <section class="verdict @report.Kind.ToString().ToLowerInvariant()">
+        <span class="label">The evidence</span>
+        <strong>@report.Headline</strong>
+        @if (report.Scripted)
+        {
+            <small>These runs used the scripted model: they show the factory's machinery, not what a real model can do.</small>
+        }
+    </section>
+
+    <div class="two">
+        <section class="panel">
+            <h2>Exit criteria</h2>
+            <ul class="checks">
+                @foreach (Criterion c in report.ExitCriteria)
+                {
+                    <li class="@(c.Met ? "met" : "unmet")">@c.Text</li>
+                }
+            </ul>
+        </section>
+        <section class="panel">
+            <h2>Rejection signals</h2>
+            <ul class="checks">
+                @foreach (Criterion c in report.RejectionSignals)
+                {
+                    <li class="@(c.Met ? "met" : "unmet")">@c.Text</li>
+                }
+            </ul>
+            <p class="muted">
+                @report.StationVersions version(s) of the stations across all runs (each new one is a factory change),
+                @report.Tokens.ToString("N0", CultureInfo.InvariantCulture) tokens, @report.Cost.ToString("$0.0000", CultureInfo.InvariantCulture).
+            </p>
+        </section>
+    </div>
+
+    <section class="panel">
+        <h2>By bank</h2>
+        <table>
+            <thead><tr><th>Bank</th><th class="num">Runs</th><th>Latest</th><th>First submission</th><th class="num">Dev-holdout gap</th><th>Field</th></tr></thead>
+            <tbody>
+                @foreach (BankEvidence bank in report.Banks)
+                {
+                    <tr>
+                        <td><a href="runs/@bank.Latest.RunId">@bank.Bank</a></td>
+                        <td class="num">@bank.Runs</td>
+                        <td><Outcome Run="bank.Latest" /></td>
+                        <td>@(bank.FirstSubmission is { } first ? $"{first.Passed} of {first.Total} holdout cases" : "–")</td>
+                        <td class="num">@(bank.Gap is { } gap ? $"{gap:0} pts" : "–")</td>
+                        <td>
+                            @if (bank.Field is null || bank.ReleaseRunId is null)
+                            {
+                                <span class="muted">not run</span>
+                            }
+                            else if (!bank.FieldIsCurrent)
+                            {
+                                <span class="muted">stale: the release changed since the field run</span>
+                            }
+                            else if (bank.Field.Escapes.Count == 0)
+                            {
+                                <span class="pill ok">clean</span>
+                            }
+                            else
+                            {
+                                @foreach (EscapeView e in bank.Field.Escapes)
+                                {
+                                    <span class="pill @(e.Severity == "Severe" ? "bad" : "warn")">@e.Severity: @e.Case</span>
+                                }
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
+@code {
+    private FactoryReport? _report;
+    private int _changes = -1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Floor.Changed += OnChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _changes = Floor.View().Changes;
+        _report = FactoryVerdict.Compute(Store, await Verifier.ScoreboardAsync(CancellationToken.None));
+    }
+
+    private void OnChanged()
+    {
+        if (Floor.View().Changes != _changes)
+        {
+            InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    public void Dispose() => Floor.Changed -= OnChanged;
+}
