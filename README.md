@@ -146,6 +146,21 @@ src/
 tools/make-test-files.cs  regenerates every test file: dotnet run tools/make-test-files.cs
 ```
 
+## Reading the code
+
+The code is written for people who know C# and .NET well and Agent Framework not at all.
+
+- **Comments say why.** Every public type and member has an XML comment, and the build fails without one. The
+  remarks explain how each piece of Agent Framework is being used and why it was chosen.
+- **Start at the graph.** [`FactoryWorkflow.cs`](src/Factory.Line/Workflow/FactoryWorkflow.cs), then the stations in
+  [`Workflow/Executors`](src/Factory.Line/Workflow/Executors), then [`VerifierAgent.cs`](src/Factory.Verifier/VerifierAgent.cs)
+  and [`HoldoutVerifier.cs`](src/Factory.Verifier/HoldoutVerifier.cs) on the other side of the A2A call.
+- **Modern C#, where it reads better.** C# 14 extension members (`Route<T>` on the workflow builder,
+  `context.ReportAsync`, `services.AddFactoryLine`), primary constructors, collection expressions, records.
+- **No reflection-based JSON.** Every type is serialised through a source-generated `JsonSerializerContext`. The control
+  room is the one exception: Blazor serialises its own component state with reflection.
+- **One width.** 120 columns for code and comments; anything longer is broken one parameter per line.
+
 ## Read more
 
 - [How it works](docs/how-it-works.md): the stations, the verifier, calibration, the verdict and telemetry, with

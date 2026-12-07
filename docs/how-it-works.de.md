@@ -171,6 +171,11 @@ Weiter die Linie hinunter geht, was `write_profile` tatsächlich gespeichert hat
 derselben Baumethode enden. Er hält eine `AgentSession` pro Lauf und erinnert sich bei der Nacharbeit, was er
 geschrieben hat ([`DeveloperStation.cs`](../src/Factory.Line/Workflow/Executors/DeveloperStation.cs)).
 
+**Stationen sagen, was sie getan haben.** `context.ReportAsync(station, message)` ist ein Erweiterungsmember aus
+C# 14 auf `IWorkflowContext`, das ein eigenes `StationEvent` auslöst. Die Ereignisliste im Leitstand, die
+strukturierten Logs und die Protokolle in `factory.db` stammen alle aus diesen Ereignissen; keine Station weiß von
+ihnen.
+
 **Das Modell antwortet, der Code entscheidet die Route.** Der Skript-Entwickler meldet immer Erfolg. Die Station
 Entwicklungstests führt die Beispiele selbst aus und schickt den Kandidaten zurück, wenn sie scheitern.
 
@@ -221,6 +226,11 @@ ab: Ein geändertes Messgerät braucht die Zustimmung eines Menschen, bevor es i
 **Was durchdringt und was nicht.** Das Urteil enthält Anzahlen, die Tags der gescheiterten Fälle und Probleme mit dem
 Profil selbst. Es enthält nie Fallnamen, Dateiinhalte oder erwartete Werte. Jeder Lauf hat fünf Einreichungen pro
 Bank, gezählt vom Prüfdienst, und kann den Holdout-Satz deshalb nicht abtasten, bis er ihn auswendig kennt.
+
+Der Status ist einer aus einer festen Menge (`VerdictStatus`). Nur zwei davon, *rejected* und *invalid-profile*,
+betreffen den Kandidaten selbst; nur sie schicken ihn zurück zum Entwickler (`VerdictView.CandidateRejected`). Jede
+andere Ablehnung, etwa ein verbrauchtes Budget oder ein nicht kalibrierter Prüfdienst, beendet den Lauf: Keine
+Nacharbeit würde sie beheben.
 
 ## 6. Drei Testsätze
 
@@ -279,8 +289,10 @@ genau durch diesen Fleck kommt der schwere Durchschlupf der Demo.
 
 ![Die Seite des Prüfdienstes: Kalibrierungswert, blinder Fleck und der Durchschlupf, der später durch ihn kam](images/verifier.png)
 
-Die Kalibrierung läuft erneut, sobald sich die Instrumente ändern (sie bildet einen Fingerabdruck des Ordners). Ein
-Fall, den das Prüfteam ergänzt, zählt also ab der nächsten Einreichung, ohne Neustart.
+Die Kalibrierung läuft erneut, sobald sich die Instrumente ändern. Ein Fall, den das Prüfteam ergänzt, zählt also ab
+der nächsten Einreichung, ohne Neustart. Um eine Änderung zu bemerken, bildet der Prüfdienst einen Fingerabdruck aus
+Pfad, Größe und Schreibzeit jeder Instrumentdatei; das ist billig genug für jede Einreichung. Eine vollständige
+Kalibrierung läuft nur, wenn sich dieser Fingerabdruck ändert.
 
 ## 8. Das Urteil
 
@@ -354,7 +366,8 @@ exportiert sie über OTLP, sobald `OTEL_EXPORTER_OTLP_ENDPOINT` gesetzt ist.
 betreibt die Linie in einem `BackgroundService` ([`FactoryFloor.cs`](../src/Factory.ControlRoom/FactoryFloor.cs)), der
 einen Arbeitsauftrag nach dem anderen abarbeitet. Das Schließen des Browsers hält also nie einen Lauf an. Seiten
 abonnieren das Ereignis `Changed` und zeichnen sich über die SignalR-Verbindung von Blazor neu, sobald eine Station
-etwas meldet.
+etwas meldet. Den Live-Zustand lesen sie aus einer unveränderlichen Momentaufnahme; die Laufprotokolle aus SQLite lesen
+sie nur neu, wenn ein Lauf beginnt oder endet.
 
 Das Liniendiagramm lässt Stationen über das `ExecutorInvokedEvent` des Workflows aufleuchten. Es zeigt also, was das
 Framework tut, nicht was eine Seite annimmt. Plaketten zählen wiederholte Besuche, also Nacharbeit, und jede Schleife

@@ -167,6 +167,10 @@ model can call; Agent Framework's function-invocation loop runs it. The candidat
 ending in the same build method. It keeps one `AgentSession` per run, so on rework it remembers what it wrote
 ([`DeveloperStation.cs`](../src/Factory.Line/Workflow/Executors/DeveloperStation.cs)).
 
+**Stations say what they did.** `context.ReportAsync(station, message)` is a C# 14 extension member on
+`IWorkflowContext` that raises a custom `StationEvent`. The control room's feed, the structured logs and the run's
+records in `factory.db` all come from those events; no station knows about any of them.
+
 **The model answers; code decides the route.** The scripted developer always claims success. The dev-test station
 runs the samples itself and sends the candidate back when they fail.
 
@@ -217,6 +221,10 @@ a person's approval before it measures anything.
 **What leaks, and what does not.** The verdict carries counts, the tags of failed cases, and problems with the profile
 itself. It never carries case names, file contents or expected values. Each run gets five submissions per bank,
 counted by the verifier, so the line cannot probe the holdout set until it has memorised it.
+
+The status is one of a fixed set (`VerdictStatus`). Only two of them, *rejected* and *invalid-profile*, are about the
+candidate itself, so only those send it back to the developer (`VerdictView.CandidateRejected`). Any other refusal,
+such as a spent budget or an uncalibrated verifier, stops the run: no rework would fix it.
 
 ## 6. Three test sets
 
@@ -272,8 +280,9 @@ escape comes through.
 
 ![The verifier page: the calibration score, the blind spot, and the escape that later came through it](images/verifier.png)
 
-Calibration runs again whenever the instruments change (it fingerprints the folder), so a case the verifier team adds
-counts from the next submission, with no restart.
+Calibration runs again whenever the instruments change, so a case the verifier team adds counts from the next
+submission, with no restart. To notice a change it fingerprints every instrument file's path, size and write time,
+which is cheap enough to check on every submission; a full calibration only runs when that fingerprint moves.
 
 ## 8. The verdict
 
@@ -344,7 +353,8 @@ exports them over OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 [`Factory.ControlRoom`](../src/Factory.ControlRoom) is a Blazor Web App with interactive server rendering. It hosts the
 line in a `BackgroundService` ([`FactoryFloor.cs`](../src/Factory.ControlRoom/FactoryFloor.cs)) that runs one work
 order at a time, so closing the browser never stops a run. Pages subscribe to the floor's `Changed` event and redraw
-over Blazor's SignalR connection the moment a station reports.
+over Blazor's SignalR connection the moment a station reports. They read the live state from an immutable snapshot of
+the floor, and re-read the run records from SQLite only when a run starts or finishes.
 
 The line diagram lights stations from the workflow's own `ExecutorInvokedEvent`, so it shows what the framework is
 doing rather than what a page assumes. Badges count repeat visits, which means rework. Each loop back to the developer
