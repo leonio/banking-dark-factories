@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The line: the factory floor. An Agent Framework workflow wires the stations together: two are agents (planner,
+    developer), four are plain code (dev tests, gatekeeper, release, stop), and one is a remote agent owned by another
+    team (the verifier, over A2A). A library, so any host can run it; the control room does.
+
+    Note what is NOT referenced: the verifier project, or the instruments folder.
+  -->
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Agents.AI" />
+    <PackageReference Include="Microsoft.Agents.AI.Workflows" />
+    <PackageReference Include="Microsoft.Agents.AI.OpenAI" />
+    <PackageReference Include="Microsoft.Agents.AI.A2A" />
+    <PackageReference Include="A2A" />
+    <PackageReference Include="Microsoft.Extensions.AI" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Factory.Profiles\Factory.Profiles.csproj" />
+  </ItemGroup>
+
+</Project>
