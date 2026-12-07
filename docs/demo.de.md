@@ -72,6 +72,8 @@ es ankommt. Sein Profil liest Datumsangaben „zuerst MM/dd, dann dd/MM, zur Sic
 Holdout-Datei stammte aus der zweiten Monatshälfte, wo nur eine Lesart gültig ist. Am 1. Juni bucht es die Zahlung
 still auf den 6. Januar.
 
+![Die Seite des Prüfdienstes nach Akt 1: der gemeldete blinde Fleck und der schwere Durchschlupf, der durch ihn kam](images/verifier.png)
+
 **5. Das Urteil.** **Verdict** öffnen.
 
 > REJECTS a dark factory for this domain
@@ -79,6 +81,8 @@ still auf den 6. Januar.
 Dazu sagen: Ein einziger stiller Durchschlupf genügt. Und man beachte, wessen Fehler es ist. Das Profil war falsch,
 aber der **Holdout** hat es durchgelassen. Zwei Dinge haben uns gewarnt: die offene Frage des Planers und der blinde
 Fleck, den der Prüfdienst selbst gemeldet hat. Niemand hat auf eines von beiden reagiert.
+
+![Das Urteil nach Akt 1: REJECTS](images/verdict-rejects.png)
 
 ## Akt 2: das Messgerät reparieren, nicht das Produkt (etwa 5 Minuten)
 
@@ -107,6 +111,8 @@ ist, kommt jetzt nicht mehr am Prüfdienst vorbei. Die Linie hat ein Wort erfahr
 zur alten Freigabe. Unter **Verifier** den Feldlauf starten, dann **Verdict** erneut öffnen:
 
 > SUPPORTS a dark factory for this domain
+
+![Das Urteil nach Akt 2: SUPPORTS](images/verdict-supports.png)
 
 ## Danach
 

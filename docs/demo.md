@@ -71,12 +71,16 @@ and that is what the gatekeeper's rule bought us. Dogwood is the one that matter
 first, then dd/MM, to be safe". Every sample and every holdout file was from the second half of a month, where only
 one reading is valid. On 1 June it silently books the payment on 6 January.
 
+![The verifier page after act 1: the blind spot it reported, and the severe escape that came through it](images/verifier.png)
+
 **5. The verdict.** Open **Verdict**.
 
 > REJECTS a dark factory for this domain
 
 Say: one silent escape is enough. And notice whose fault it is. The profile was wrong, but the **holdout** let it
 through. Two things warned us: the planner's open question, and the verifier's own blind spot. Nobody acted on either.
+
+![The verdict after act 1: REJECTS](images/verdict-rejects.png)
 
 ## Act 2: fix the gauge, not the product (about 5 minutes)
 
@@ -105,6 +109,8 @@ past the verifier. The line learned one word, "dates", and that was enough.
 release. Run the field set on **Verifier**, then open **Verdict** again:
 
 > SUPPORTS a dark factory for this domain
+
+![The verdict after act 2: SUPPORTS](images/verdict-supports.png)
 
 ## Afterwards
 

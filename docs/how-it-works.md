@@ -270,6 +270,8 @@ With the repository's instruments the verifier catches 16 of 17 (94%), above the
 `MM/dd` cannot be confused. The gauge reports its own blind spot, and that blind spot is what the demo's severe
 escape comes through.
 
+![The verifier page: the calibration score, the blind spot, and the escape that later came through it](images/verifier.png)
+
 Calibration runs again whenever the instruments change (it fingerprints the folder), so a case the verifier team adds
 counts from the next submission, with no restart.
 
@@ -331,6 +333,8 @@ exports them over OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 - **Metrics.** `factory.runs`, `factory.rework` (by the station that sent a candidate back), `factory.run.duration`,
   `gen_ai.client.token.usage`, `verifier.submissions`, `verifier.field.escapes`.
 - **Logs.** Every station event is a structured log, linked to its run's trace.
+![The line's half of a trace: the workflow, each agent run, each model call and each tool call](images/trace-line.png)
+
 - **Transcripts.** `factory.db` keeps every message, tool call and tool result each agent saw, through a
   `DelegatingChatClient` that sits innermost in the chat client pipeline. Traces live in the dashboard's memory; these
   survive it.

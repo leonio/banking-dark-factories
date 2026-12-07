@@ -277,6 +277,8 @@ Mit den Instrumenten dieses Repositorys erkennt der Prüfdienst 16 von 17 (94 %)
 Monatshälfte, wo `dd/MM` und `MM/dd` nicht zu verwechseln sind. Das Messgerät meldet seinen eigenen blinden Fleck, und
 genau durch diesen Fleck kommt der schwere Durchschlupf der Demo.
 
+![Die Seite des Prüfdienstes: Kalibrierungswert, blinder Fleck und der Durchschlupf, der später durch ihn kam](images/verifier.png)
+
 Die Kalibrierung läuft erneut, sobald sich die Instrumente ändern (sie bildet einen Fingerabdruck des Ordners). Ein
 Fall, den das Prüfteam ergänzt, zählt also ab der nächsten Einreichung, ohne Neustart.
 
@@ -340,6 +342,8 @@ exportiert sie über OTLP, sobald `OTEL_EXPORTER_OTLP_ENDPOINT` gesetzt ist.
 - **Metriken.** `factory.runs`, `factory.rework` (nach der Station, die einen Kandidaten zurückgeschickt hat),
   `factory.run.duration`, `gen_ai.client.token.usage`, `verifier.submissions`, `verifier.field.escapes`.
 - **Logs.** Jedes Ereignis einer Station ist ein strukturiertes Log, verknüpft mit dem Trace seines Laufs.
+![Die Hälfte eines Traces auf Seiten der Linie: der Workflow, jeder Agentenlauf, jeder Modell- und Werkzeugaufruf](images/trace-line.png)
+
 - **Gesprächsprotokolle.** `factory.db` hält jede Nachricht, jeden Werkzeugaufruf und jedes Ergebnis fest, die ein
   Agent gesehen hat, über einen `DelegatingChatClient` ganz innen in der Chat-Client-Pipeline. Traces leben im
   Speicher des Dashboards; diese Protokolle überdauern es.
