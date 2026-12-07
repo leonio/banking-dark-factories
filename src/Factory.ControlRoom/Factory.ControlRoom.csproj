@@ -9,6 +9,18 @@
 
   <PropertyGroup>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+
+    <!--
+      Blazor's script (_framework/blazor.web.js) comes from a package the Web SDK adds only when it sees .razor files.
+      The Dockerfile restores from project files alone, to cache the packages in their own layer, so say it outright.
+    -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
+
+    <!--
+      The one project that allows reflection-based JSON: Blazor itself serialises component state that way when a
+      circuit pauses. Our own types still go through LineJson and ProfileJson.
+    -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
 
   <ItemGroup>

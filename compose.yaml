@@ -1,0 +1,80 @@
+# docker compose up --build     build and start everything
+#
+#   http://localhost:8080        the control room: start work orders, watch the line, run the field set, read the verdict
+#   http://localhost:18888       the Aspire dashboard: traces, metrics and structured logs from both services
+#
+# docker compose down -v         stop, and delete the runs, releases and verifier records too
+#
+# SQLite files live in named volumes, not bind mounts: SQLite's locking is reliable inside Docker's own filesystem on
+# macOS and Windows, and less so across a host file share.
+
+name: banking-dark-factory
+
+services:
+  # The Aspire dashboard: an OpenTelemetry collector and viewer in one container. It keeps telemetry in memory only.
+  # Anonymous access is for a local machine: the ports are bound to 127.0.0.1.
+  dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13
+    environment:
+      ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+    ports:
+      - "127.0.0.1:18888:18888"           # the UI
+      - "127.0.0.1:4317:18889"            # OTLP, for services started with `dotnet run` outside Docker
+    networks: [verifier-net, outside]
+
+  # The verifier team's service. It alone sees the instruments, and it has no route to the internet.
+  verifier:
+    build:
+      context: .
+      target: verifier
+    environment:
+      Verifier__InstrumentsDir: /instruments
+      Verifier__DataDir: /data
+      Verifier__ReleasesDir: /factory/releases
+      Verifier__Token: ${VERIFIER_TOKEN:-dev-token}
+      Verifier__PublicBaseUrl: http://verifier:8080
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
+      OTEL_SERVICE_NAME: verifier
+    volumes:
+      - ./instruments:/instruments:ro     # the holdout and field sets: only the verifier ever sees them
+      - verifier-data:/data               # verifier.db: per-case results stay here
+      - factory-data:/factory:ro          # to read released profiles for the field run
+    networks: [verifier-net]
+    depends_on: [dashboard]
+
+  # The control room, which runs the line.
+  factory:
+    build:
+      context: .
+      target: control-room
+    environment:
+      Factory__WorkOrdersDir: /factory/work-orders
+      Factory__PromptsDir: /factory/prompts
+      Factory__DataDir: /data
+      Factory__Provider: ${FACTORY_PROVIDER:-Scripted}
+      Factory__Model: ${FACTORY_MODEL:-gpt-5-mini}
+      Factory__Endpoint: ${FACTORY_ENDPOINT:-}
+      Factory__ApiKey: ${FACTORY_API_KEY:-}
+      Factory__Verifier__BaseUrl: http://verifier:8080
+      Factory__Verifier__Token: ${VERIFIER_TOKEN:-dev-token}
+      Factory__Telemetry__CaptureContent: ${FACTORY_CAPTURE_CONTENT:-true}
+      Factory__Telemetry__DashboardUrl: http://localhost:18888
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
+      OTEL_SERVICE_NAME: factory
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./factory/work-orders:/factory/work-orders:ro
+      - ./factory/prompts:/factory/prompts:ro
+      - factory-data:/data                # factory.db and releases/
+    networks: [verifier-net, outside]     # reaches the verifier, and the model API when one is used
+    depends_on: [verifier]
+
+networks:
+  verifier-net:
+    internal: true
+  outside: {}
+
+volumes:
+  verifier-data:
+  factory-data:

@@ -12,6 +12,7 @@
 
       * JSON: every type is serialised through a JsonSerializerContext (ProfileJson, LineJson, VerifierJson).
         Turning reflection-based serialisation off makes a missed type fail loudly instead of silently falling back.
+        (The control room turns it back on: Blazor's own component state needs it.)
       * Configuration: Get<T>() is generated at compile time instead of walking properties with reflection.
   -->
   <PropertyGroup>
