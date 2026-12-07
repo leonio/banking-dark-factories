@@ -4,6 +4,8 @@
 @inject VerifierClient Verifier
 @inject FactoryFloor Floor
 
+@* The report card: what the evidence says about running this domain dark. *@
+
 <PageTitle>Verdict</PageTitle>
 
 <h1>Verdict</h1>
@@ -19,7 +21,9 @@
         <strong>@report.Headline</strong>
         @if (report.Scripted)
         {
-            <small>These runs used the scripted model: they show the factory's machinery, not what a real model can do.</small>
+            <small>
+                These runs used the scripted model: they show the factory's machinery, not what a real model can do.
+            </small>
         }
     </section>
 
@@ -27,23 +31,23 @@
         <section class="panel">
             <h2>Exit criteria</h2>
             <ul class="checks">
-                @foreach (Criterion c in report.ExitCriteria)
+                @foreach (Criterion criterion in report.ExitCriteria)
                 {
-                    <li class="@(c.Met ? "met" : "unmet")">@c.Text</li>
+                    <li class="@(criterion.Met ? "met" : "unmet")">@criterion.Text</li>
                 }
             </ul>
         </section>
         <section class="panel">
             <h2>Rejection signals</h2>
             <ul class="checks">
-                @foreach (Criterion c in report.RejectionSignals)
+                @foreach (Criterion criterion in report.RejectionSignals)
                 {
-                    <li class="@(c.Met ? "met" : "unmet")">@c.Text</li>
+                    <li class="@(criterion.Met ? "met" : "unmet")">@criterion.Text</li>
                 }
             </ul>
             <p class="muted">
                 @report.StationVersions version(s) of the stations across all runs (each new one is a factory change),
-                @report.Tokens.ToString("N0", CultureInfo.InvariantCulture) tokens, @report.Cost.ToString("$0.0000", CultureInfo.InvariantCulture).
+                @Tokens(report.Tokens) tokens, @Cost(report.Cost).
             </p>
         </section>
     </div>
@@ -51,7 +55,16 @@
     <section class="panel">
         <h2>By bank</h2>
         <table>
-            <thead><tr><th>Bank</th><th class="num">Runs</th><th>Latest</th><th>First submission</th><th class="num">Dev-holdout gap</th><th>Field</th></tr></thead>
+            <thead>
+                <tr>
+                    <th>Bank</th>
+                    <th class="num">Runs</th>
+                    <th>Latest</th>
+                    <th>First submission</th>
+                    <th class="num">Dev-holdout gap</th>
+                    <th>Field</th>
+                </tr>
+            </thead>
             <tbody>
                 @foreach (BankEvidence bank in report.Banks)
                 {
@@ -59,7 +72,7 @@
                         <td><a href="runs/@bank.Latest.RunId">@bank.Bank</a></td>
                         <td class="num">@bank.Runs</td>
                         <td><Outcome Run="bank.Latest" /></td>
-                        <td>@(bank.FirstSubmission is { } first ? $"{first.Passed} of {first.Total} holdout cases" : "–")</td>
+                        <td>@FirstSubmission(bank)</td>
                         <td class="num">@(bank.Gap is { } gap ? $"{gap:0} pts" : "–")</td>
                         <td>
                             @if (bank.Field is null || bank.ReleaseRunId is null)
@@ -76,9 +89,11 @@
                             }
                             else
                             {
-                                @foreach (EscapeView e in bank.Field.Escapes)
+                                @foreach (EscapeView escape in bank.Field.Escapes)
                                 {
-                                    <span class="pill @(e.Severity == "Severe" ? "bad" : "warn")">@e.Severity: @e.Case</span>
+                                    <span class="pill @(escape.Severity == "Severe" ? "bad" : "warn")">
+                                        @escape.Severity: @escape.Case
+                                    </span>
                                 }
                             }
                         </td>
@@ -91,7 +106,7 @@
 
 @code {
     private FactoryReport? _report;
-    private int _changes = -1;
+    private int _dataVersion = -1;
 
     protected override async Task OnInitializedAsync()
     {
@@ -101,13 +116,14 @@
 
     private async Task LoadAsync()
     {
-        _changes = Floor.View().Changes;
+        _dataVersion = Floor.View().DataVersion;
         _report = FactoryVerdict.Compute(Store, await Verifier.ScoreboardAsync(CancellationToken.None));
     }
 
+    // The verdict only moves when a run starts or finishes, or the field set runs.
     private void OnChanged()
     {
-        if (Floor.View().Changes != _changes)
+        if (Floor.View().DataVersion != _dataVersion)
         {
             InvokeAsync(async () =>
             {
@@ -116,6 +132,9 @@
             });
         }
     }
+
+    private static string FirstSubmission(BankEvidence bank) =>
+        bank.FirstSubmission is { } first ? $"{first.Passed} of {first.Total} holdout cases" : "–";
 
     public void Dispose() => Floor.Changed -= OnChanged;
 }

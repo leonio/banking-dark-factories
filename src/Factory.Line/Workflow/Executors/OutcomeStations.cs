@@ -17,33 +17,44 @@ internal sealed class VerifierStation(LineRun run) : Executor<GatePassed>(Statio
 {
     /// <inheritdoc />
     protected override ProtocolBuilder ConfigureProtocol(ProtocolBuilder protocol) =>
-        base.ConfigureProtocol(protocol).SendsMessage<Accepted>().SendsMessage<HoldoutFeedback>().SendsMessage<LineStopped>();
+        base.ConfigureProtocol(protocol)
+            .SendsMessage<Accepted>()
+            .SendsMessage<HoldoutFeedback>()
+            .SendsMessage<LineStopped>();
 
     /// <inheritdoc />
-    public override async ValueTask HandleAsync(GatePassed passed, IWorkflowContext context, CancellationToken cancellationToken = default)
+    public override async ValueTask HandleAsync(
+        GatePassed passed,
+        IWorkflowContext context,
+        CancellationToken cancellationToken = default)
     {
-        await context.AddEventAsync(new StationEvent(Stations.Verifier, $"submitting to the verifier team's agent over A2A"), cancellationToken);
+        await context.ReportAsync(
+            Stations.Verifier, "submitting to the verifier team's agent over A2A", cancellationToken);
 
-        VerdictView verdict = await run.Verifier.SubmitAsync(
-            new SubmissionRequest(run.RunId, run.WorkOrder.Bank, passed.Candidate.Profile), cancellationToken);
+        var submission = new SubmissionRequest(run.RunId, run.WorkOrder.Bank, passed.Candidate.Profile);
+        VerdictView verdict = await run.Verifier.SubmitAsync(submission, cancellationToken);
         run.Submissions++;
         run.Store.RecordSubmission(run.RunId, verdict);
-        await context.AddEventAsync(
-            new StationEvent(Stations.Verifier, $"submission {verdict.SubmissionNumber}: {verdict.Status}. {verdict.Message}"), cancellationToken);
 
-        object next = verdict switch
+        await context.ReportAsync(
+            Stations.Verifier,
+            $"submission {verdict.SubmissionNumber}: {verdict.Status}. {verdict.Message}",
+            cancellationToken);
+
+        if (verdict.Accepted)
         {
-            { Accepted: true } => new Accepted(passed.Candidate, verdict),
-            { Status: "rejected" or "invalid-profile", SubmissionsLeft: > 0 } => new HoldoutFeedback(passed.Candidate, verdict),
-            _ => new LineStopped(Stations.Verifier, $"{verdict.Status}: {verdict.Message}"),
-        };
-
-        if (next is HoldoutFeedback)
+            await context.SendMessageAsync(new Accepted(passed.Candidate, verdict), cancellationToken);
+        }
+        else if (verdict.CandidateRejected && verdict.SubmissionsLeft > 0)
         {
             LineTelemetry.Rework.Add(1, new KeyValuePair<string, object?>("factory.station", Stations.Verifier));
+            await context.SendMessageAsync(new HoldoutFeedback(passed.Candidate, verdict), cancellationToken);
         }
-
-        await context.SendMessageAsync(next, cancellationToken);
+        else
+        {
+            var stopped = new LineStopped(Stations.Verifier, $"{verdict.Status}: {verdict.Message}");
+            await context.SendMessageAsync(stopped, cancellationToken);
+        }
     }
 }
 
@@ -52,7 +63,12 @@ internal sealed class VerifierStation(LineRun run) : Executor<GatePassed>(Statio
 /// </summary>
 /// <remarks>
 /// In a real factory this would switch the profile on for a few customers first. Here it writes a release folder that
-/// the verifier's field run reads.
+/// the verifier's field run reads:
+/// <code>
+/// releases/&lt;bank&gt;/latest.json            which release the field run should test
+/// releases/&lt;bank&gt;/&lt;run&gt;/profile.json     the product
+/// releases/&lt;bank&gt;/&lt;run&gt;/release.json     what accepted it, and when
+/// </code>
 /// </remarks>
 /// <param name="run">The run this station belongs to.</param>
 internal sealed class ReleaseStation(LineRun run) : Executor<Accepted>(Stations.Release)
@@ -64,25 +80,30 @@ internal sealed class ReleaseStation(LineRun run) : Executor<Accepted>(Stations.
         base.ConfigureProtocol(protocol).YieldsOutput<RunOutcome>();
 
     /// <inheritdoc />
-    public override async ValueTask HandleAsync(Accepted accepted, IWorkflowContext context, CancellationToken cancellationToken = default)
+    public override async ValueTask HandleAsync(
+        Accepted accepted,
+        IWorkflowContext context,
+        CancellationToken cancellationToken = default)
     {
         string bank = run.WorkOrder.Bank;
-        string bankDir = Path.Combine(run.Options.Releases, bank);
-        string releaseDir = Path.Combine(bankDir, run.RunId);
-        Directory.CreateDirectory(releaseDir);
+        string bankFolder = Path.Combine(run.Options.Releases, bank);
+        string releaseFolder = Path.Combine(bankFolder, run.RunId);
+        Directory.CreateDirectory(releaseFolder);
+
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        string hash = Product.Hash(accepted.Candidate.Profile);
+        string profile = accepted.Candidate.Profile;
+        string hash = Product.Hash(profile);
 
-        await File.WriteAllTextAsync(Path.Combine(releaseDir, "profile.json"), accepted.Candidate.Profile, cancellationToken);
-        await WriteJsonAsync(
-            Path.Combine(releaseDir, "release.json"),
-            new ReleaseManifest(run.RunId, bank, now, hash, run.StationVersion, accepted.Verdict),
-            LineJson.Default.ReleaseManifest);
+        await File.WriteAllTextAsync(Path.Combine(releaseFolder, "profile.json"), profile, cancellationToken);
 
-        // The pointer the field run follows: the latest accepted profile for this bank.
-        await WriteJsonAsync(Path.Combine(bankDir, "latest.json"), new ReleasePointer(run.RunId, bank, now), LineJson.Default.ReleasePointer);
+        var manifest = new ReleaseManifest(run.RunId, bank, now, hash, run.StationVersion, accepted.Verdict);
+        await WriteJsonAsync(Path.Combine(releaseFolder, "release.json"), manifest, LineJson.Default.ReleaseManifest);
 
-        await context.AddEventAsync(new StationEvent(Stations.Release, $"released profile {hash}"), cancellationToken);
+        // The pointer the field run follows. Written last, so it never points at a half-written release.
+        var pointer = new ReleasePointer(run.RunId, bank, now);
+        await WriteJsonAsync(Path.Combine(bankFolder, "latest.json"), pointer, LineJson.Default.ReleasePointer);
+
+        await context.ReportAsync(Stations.Release, $"released profile {hash}", cancellationToken);
         await context.YieldOutputAsync(new RunOutcome(bank, true, "accepted by the verifier", hash), cancellationToken);
 
         async Task WriteJsonAsync<T>(string path, T value, JsonTypeInfo<T> type)
@@ -104,9 +125,13 @@ internal sealed class StopStation(LineRun run) : Executor<LineStopped>(Stations.
         base.ConfigureProtocol(protocol).YieldsOutput<RunOutcome>();
 
     /// <inheritdoc />
-    public override async ValueTask HandleAsync(LineStopped stopped, IWorkflowContext context, CancellationToken cancellationToken = default)
+    public override async ValueTask HandleAsync(
+        LineStopped stopped,
+        IWorkflowContext context,
+        CancellationToken cancellationToken = default)
     {
-        await context.AddEventAsync(new StationEvent(Stations.Stop, $"stopped by {stopped.Station}: {stopped.Reason}"), cancellationToken);
-        await context.YieldOutputAsync(new RunOutcome(run.WorkOrder.Bank, false, $"{stopped.Station}: {stopped.Reason}", null), cancellationToken);
+        string reason = $"{stopped.Station}: {stopped.Reason}";
+        await context.ReportAsync(Stations.Stop, $"stopped by {reason}", cancellationToken);
+        await context.YieldOutputAsync(new RunOutcome(run.WorkOrder.Bank, false, reason, null), cancellationToken);
     }
 }

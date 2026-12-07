@@ -81,7 +81,9 @@ public sealed record BankEvidence(
 /// <param name="Banks">The evidence per bank.</param>
 /// <param name="Calibration">The verifier's calibration, when it could be reached.</param>
 /// <param name="Scripted">True when any run used the scripted model.</param>
-/// <param name="StationVersions">How many versions of the prompts the runs used: each new one is a factory change.</param>
+/// <param name="StationVersions">
+/// How many versions of the prompts the runs used: each new one is a factory change.
+/// </param>
 /// <param name="Tokens">Tokens spent across all runs.</param>
 /// <param name="Cost">Cost across all runs.</param>
 public sealed record FactoryReport(
@@ -122,65 +124,125 @@ public static class FactoryVerdict
     /// </summary>
     public static FactoryReport Compute(RunStore store, ScoreboardView? scoreboard)
     {
-        List<RunRow> finished = [.. store.Runs().Where(r => r.Finished)];
-        List<BankEvidence> banks = [.. finished
-            .GroupBy(r => r.Bank)
-            .OrderBy(g => g.Key, StringComparer.Ordinal)
-            .Select(g =>
-            {
-                RunRow latest = g.MaxBy(r => r.StartedAt)!;
-                string? release = g.Where(r => r.Accepted == true).MaxBy(r => r.StartedAt)?.RunId;
-                FieldView? field = scoreboard?.Banks.FirstOrDefault(b => b.Bank == g.Key)?.Field;
-                return new BankEvidence(g.Key, g.Count(), latest, release, store.Submissions(latest.RunId).FirstOrDefault(),
-                    field, field is not null && field.ReleaseRunId == release);
-            })];
-
-        CalibrationView? calibration = scoreboard?.Calibration;
-        int accepted = banks.Count(b => b.ReleaseRunId is not null);
-        int fielded = banks.Count(b => b.ReleaseRunId is not null && b.FieldIsCurrent);
-        int severe = banks.Sum(b => b.SevereEscapes);
-        int milder = banks.Sum(b => b.OtherEscapes);
-        double[] gaps = [.. banks.Select(b => b.Gap).OfType<double>()];
-        double meanGap = gaps.Length == 0 ? 0 : gaps.Average();
-        bool calibrated = calibration?.Calibrated == true;
-
-        Criterion[] exit =
+        List<RunRow> finished = [.. store.Runs().Where(run => run.Finished)];
+        List<BankEvidence> banks =
         [
-            new(accepted >= 2, $"At least two banks accepted with nobody inside the line ({accepted} of {banks.Count})"),
-            new(accepted > 0 && fielded == accepted, $"Every release has been through the field run ({fielded} of {accepted})"),
-            new(fielded > 0 && severe == 0, $"No severe escapes in the field ({severe} severe, {milder} moderate or minor)"),
-            new(calibrated, calibration is null
-                ? "The verifier is calibrated (unreachable)"
-                : $"The verifier is calibrated ({calibration.Caught} of {calibration.Mutants} mutants caught, {calibration.Score.ToString("0%", CultureInfo.InvariantCulture)})"),
+            .. finished
+                .GroupBy(run => run.Bank)
+                .OrderBy(runs => runs.Key, StringComparer.Ordinal)
+                .Select(runs => Evidence(runs, store, scoreboard)),
         ];
 
-        Criterion[] signals =
-        [
-            new(severe == 0, "No released profile silently got money wrong"),
-            new(meanGap <= MaxMeanGap,
-                $"Mean dev-holdout gap on the first submission at most {MaxMeanGap:0} points ({meanGap:0}; worst {(gaps.Length == 0 ? 0 : gaps.Max()):0})"),
-        ];
-
-        (VerdictKind kind, string headline) = (banks.Count, severe, meanGap > MaxMeanGap, fielded == accepted, accepted >= 2 && calibrated) switch
-        {
-            (0, _, _, _, _) => (VerdictKind.Incomplete, "INCOMPLETE: no runs yet"),
-            (_, > 0, _, _, _) => (VerdictKind.Rejects, "REJECTS a dark factory for this domain"),
-            (_, _, true, _, _) => (VerdictKind.Rejects, "REJECTS a dark factory for this domain"),
-            (_, _, _, false, _) => (VerdictKind.Incomplete, "INCOMPLETE: run the field set"),
-            (_, _, _, _, true) => (VerdictKind.Supports, "SUPPORTS a dark factory for this domain"),
-            _ => (VerdictKind.Inconclusive, "INCONCLUSIVE"),
-        };
+        Measures measures = Measures.Of(banks, scoreboard?.Calibration);
+        (VerdictKind kind, string headline) = Decide(measures);
 
         return new FactoryReport(
             kind,
             headline,
-            exit,
-            signals,
+            ExitCriteria(measures),
+            RejectionSignals(measures),
             banks,
-            calibration,
-            finished.Any(r => r.Provider == nameof(ModelProvider.Scripted)),
-            finished.Select(r => r.StationVersion).Distinct().Count(),
-            finished.Sum(r => r.Tokens),
-            finished.Sum(r => r.Cost));
+            measures.Calibration,
+            Scripted: finished.Any(run => run.Provider == nameof(ModelProvider.Scripted)),
+            StationVersions: finished.Select(run => run.StationVersion).Distinct().Count(),
+            Tokens: finished.Sum(run => run.Tokens),
+            Cost: finished.Sum(run => run.Cost));
+    }
+
+    // One bank's evidence: its latest run, the run whose profile is released, and that release's field run.
+    private static BankEvidence Evidence(IGrouping<string, RunRow> runs, RunStore store, ScoreboardView? scoreboard)
+    {
+        RunRow latest = runs.MaxBy(run => run.StartedAt)!;
+        string? release = runs.Where(run => run.Accepted == true).MaxBy(run => run.StartedAt)?.RunId;
+        SubmissionRow? firstSubmission = store.Submissions(latest.RunId).FirstOrDefault();
+        FieldView? field = scoreboard?.Banks.FirstOrDefault(bank => bank.Bank == runs.Key)?.Field;
+        bool fieldIsCurrent = field is not null && field.ReleaseRunId == release;
+
+        return new BankEvidence(runs.Key, runs.Count(), latest, release, firstSubmission, field, fieldIsCurrent);
+    }
+
+    // Read top to bottom: what rejects the idea outright, then what is still missing, then what supports it.
+    private static (VerdictKind Kind, string Headline) Decide(Measures measures)
+    {
+        if (measures.Banks == 0)
+        {
+            return (VerdictKind.Incomplete, "INCOMPLETE: no runs yet");
+        }
+
+        if (measures.SevereEscapes > 0 || measures.MeanGap > MaxMeanGap)
+        {
+            return (VerdictKind.Rejects, "REJECTS a dark factory for this domain");
+        }
+
+        if (measures.Fielded < measures.Accepted)
+        {
+            return (VerdictKind.Incomplete, "INCOMPLETE: run the field set");
+        }
+
+        if (measures.Accepted >= 2 && measures.Calibrated)
+        {
+            return (VerdictKind.Supports, "SUPPORTS a dark factory for this domain");
+        }
+
+        return (VerdictKind.Inconclusive, "INCONCLUSIVE");
+    }
+
+    private static Criterion[] ExitCriteria(Measures m) =>
+    [
+        new(m.Accepted >= 2,
+            $"At least two banks accepted with nobody inside the line ({m.Accepted} of {m.Banks})"),
+
+        new(m.Accepted > 0 && m.Fielded == m.Accepted,
+            $"Every release has been through the field run ({m.Fielded} of {m.Accepted})"),
+
+        new(m.Fielded > 0 && m.SevereEscapes == 0,
+            $"No severe escapes in the field ({m.SevereEscapes} severe, {m.OtherEscapes} moderate or minor)"),
+
+        new(m.Calibrated, m.Calibration is { } c
+            ? $"The verifier is calibrated ({c.Caught} of {c.Mutants} mutants caught, {Percent(c.Score)})"
+            : "The verifier is calibrated (unreachable)"),
+    ];
+
+    private static Criterion[] RejectionSignals(Measures m) =>
+    [
+        new(m.SevereEscapes == 0,
+            "No released profile silently got money wrong"),
+
+        new(m.MeanGap <= MaxMeanGap,
+            $"Mean dev-holdout gap on the first submission at most {MaxMeanGap:0} points "
+            + $"({m.MeanGap:0}; worst {m.WorstGap:0})"),
+    ];
+
+    private static string Percent(double share) => share.ToString("0%", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The numbers the criteria and the verdict are read from.
+    /// </summary>
+    private sealed record Measures(
+        int Banks,
+        int Accepted,
+        int Fielded,
+        int SevereEscapes,
+        int OtherEscapes,
+        double MeanGap,
+        double WorstGap,
+        CalibrationView? Calibration)
+    {
+        public bool Calibrated => Calibration?.Calibrated == true;
+
+        public static Measures Of(IReadOnlyList<BankEvidence> banks, CalibrationView? calibration)
+        {
+            double[] gaps = [.. banks.Select(bank => bank.Gap).OfType<double>()];
+
+            return new Measures(
+                Banks: banks.Count,
+                Accepted: banks.Count(bank => bank.ReleaseRunId is not null),
+                Fielded: banks.Count(bank => bank.ReleaseRunId is not null && bank.FieldIsCurrent),
+                SevereEscapes: banks.Sum(bank => bank.SevereEscapes),
+                OtherEscapes: banks.Sum(bank => bank.OtherEscapes),
+                MeanGap: gaps.Length == 0 ? 0 : gaps.Average(),
+                WorstGap: gaps.Length == 0 ? 0 : gaps.Max(),
+                calibration);
+        }
     }
 }

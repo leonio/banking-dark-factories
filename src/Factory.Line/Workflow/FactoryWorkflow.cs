@@ -3,6 +3,9 @@ using Factory.Line.Workflow.Executors;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
 
+// This namespace is called Workflow too, so the framework's type needs another name here.
+using AgentWorkflow = Microsoft.Agents.AI.Workflows.Workflow;
+
 namespace Factory.Line.Workflow;
 
 /// <summary>
@@ -10,15 +13,15 @@ namespace Factory.Line.Workflow;
 /// </summary>
 /// <remarks>
 /// <code>
-///   WorkOrder ─▶ planner ──ImportPlan──▶ developer ◀──────────────────────────────┐
-///                (agent)                 (agent + tools)                           │ DevTestsFailed
-///                                           │ Candidate                            │ GateRejected
-///                                           ▼                                      │ HoldoutFeedback
-///                                        dev-tests ──DevTestsPassed──▶ gatekeeper ──GatePassed──▶ verifier
-///                                        (code)                        (code)                     (A2A, other team)
-///                                                                                                    │ Accepted
-///   any station ──LineStopped──▶ stop                                                                ▼
-///   release and stop yield the RunOutcome                                                         release (code)
+///   WorkOrder ─▶ planner ─ImportPlan─▶ developer ◀──────────────────────────────────┐
+///                (agent)               (agent + tools)                              │ DevTestsFailed
+///                                         │ Candidate                               │ GateRejected
+///                                         ▼                                         │ HoldoutFeedback
+///                                      dev-tests ─DevTestsPassed─▶ gatekeeper ─GatePassed─▶ verifier
+///                                      (code)                      (code)                   (other team, A2A)
+///                                                                                              │ Accepted
+///   Any station can send LineStopped to stop.                                                  ▼
+///   release and stop yield the run's RunOutcome.                                            release (code)
 /// </code>
 /// <para>
 /// <b>How a workflow runs.</b> The graph executes in <i>super-steps</i>: every message sent in one step is delivered
@@ -41,7 +44,7 @@ public static class FactoryWorkflow
     /// <summary>
     /// Builds the line for one run.
     /// </summary>
-    public static Microsoft.Agents.AI.Workflows.Workflow Build(LineRun run, AIAgent planner, AIAgent developer, Workbench workbench)
+    public static AgentWorkflow Build(LineRun run, AIAgent planner, AIAgent developer, Workbench workbench)
     {
         // Executors: the nodes. A new set per run, because the developer keeps its conversation in a field.
         var plan = new PlannerStation(planner, run);

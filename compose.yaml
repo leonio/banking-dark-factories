@@ -1,6 +1,7 @@
 # docker compose up --build     build and start everything
 #
-#   http://localhost:8080        the control room: start work orders, watch the line, run the field set, read the verdict
+#   http://localhost:8080        the control room: start work orders, watch the line, run the field set, and
+#                                read the verdict
 #   http://localhost:18888       the Aspire dashboard: traces, metrics and structured logs from both services
 #
 # docker compose down -v         stop, and delete the runs, releases and verifier records too

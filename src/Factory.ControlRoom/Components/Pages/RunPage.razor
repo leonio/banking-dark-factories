@@ -4,6 +4,8 @@
 @inject FactoryFloor Floor
 @inject FactoryOptions Options
 
+@* One run: what each station said, the verifier's verdicts, and every agent's conversation. *@
+
 <PageTitle>@RunId</PageTitle>
 
 @if (_run is null)
@@ -25,7 +27,7 @@ else
         <div class="card">
             <span class="label">Model</span>
             <strong>@_run.Model</strong>
-            <small>@_run.Calls model calls, @_run.Tokens.ToString("N0", CultureInfo.InvariantCulture) tokens, @_run.Cost.ToString("$0.0000", CultureInfo.InvariantCulture)</small>
+            <small>@_run.Calls model calls, @Tokens(_run.Tokens) tokens, @Cost(_run.Cost)</small>
         </div>
         <div class="card">
             <span class="label">Stations</span>
@@ -36,7 +38,9 @@ else
             <span class="label">Trace</span>
             @if (_run.TraceId is { } trace)
             {
-                <strong><a href="@($"{Options.Telemetry.DashboardUrl.TrimEnd('/')}/traces/detail/{trace}")" target="_blank" rel="noopener">open in Aspire ↗</a></strong>
+                <strong>
+                    <a href="@Options.Telemetry.TraceUrl(trace)" target="_blank" rel="noopener">open in Aspire ↗</a>
+                </strong>
             }
             else
             {
@@ -50,7 +54,9 @@ else
     {
         <section class="panel callout">
             <h2>Open questions for the analyst</h2>
-            <p class="muted">The planner found gaps in the work order. The line does not wait for answers; it records them.</p>
+            <p class="muted">
+                The planner found gaps in the work order. The line does not wait for answers; it records them.
+            </p>
             <ul>
                 @foreach (string question in _run.OpenQuestions)
                 {
@@ -64,9 +70,9 @@ else
         <section class="panel">
             <h2>What the stations said</h2>
             <ol class="feed tall">
-                @foreach (EventRow e in _events)
+                @foreach (EventRow report in _events)
                 {
-                    <li><span class="chip @e.Station">@e.Station</span> @e.Message</li>
+                    <li><span class="chip @report.Station">@report.Station</span> @report.Message</li>
                 }
             </ol>
         </section>
@@ -81,16 +87,28 @@ else
             else
             {
                 <table>
-                    <thead><tr><th>#</th><th>Status</th><th class="num">Passed</th><th class="num">Failed</th><th>Tags of failed cases</th></tr></thead>
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Status</th>
+                            <th class="num">Passed</th>
+                            <th class="num">Failed</th>
+                            <th>Tags of failed cases</th>
+                        </tr>
+                    </thead>
                     <tbody>
-                        @foreach (SubmissionRow s in _submissions)
+                        @foreach (SubmissionRow submission in _submissions)
                         {
                             <tr>
-                                <td>@s.Number</td>
-                                <td><span class="pill @(s.Status == "accepted" ? "ok" : "bad")">@s.Status</span></td>
-                                <td class="num">@s.Passed</td>
-                                <td class="num">@s.Failed</td>
-                                <td>@string.Join(", ", s.FailedTags)</td>
+                                <td>@submission.Number</td>
+                                <td>
+                                    <span class="pill @(submission.Status == "accepted" ? "ok" : "bad")">
+                                        @submission.Status
+                                    </span>
+                                </td>
+                                <td class="num">@submission.Passed</td>
+                                <td class="num">@submission.Failed</td>
+                                <td>@string.Join(", ", submission.FailedTags)</td>
                             </tr>
                         }
                     </tbody>
@@ -101,29 +119,34 @@ else
 
     <section class="panel">
         <h2>Transcript</h2>
-        <p class="muted">Every instruction, message, tool call and tool result each agent station saw, in order, as the model saw it.</p>
-        @foreach (IGrouping<string, TranscriptRow> station in _transcript.GroupBy(t => t.Station))
+        <p class="muted">
+            Every instruction, message, tool call and tool result each agent station saw, in order, as the model saw it.
+        </p>
+        @foreach (IGrouping<string, TranscriptRow> station in _transcript.GroupBy(entry => entry.Station))
         {
             <details class="transcript" open="@(station.Key == Stations.Developer)">
                 <summary><span class="chip @station.Key">@station.Key</span> @station.Count() entries</summary>
-                @foreach (TranscriptRow t in station)
+                @foreach (TranscriptRow entry in station)
                 {
-                    <div class="entry @t.Kind">
+                    <div class="entry @entry.Kind">
                         <div class="entry-head">
-                            <span class="role">@t.Role</span>
-                            <span class="kind">@t.Kind@(t.Name is null ? "" : $" · {t.Name}")</span>
+                            <span class="role">@entry.Role</span>
+                            <span class="kind">@entry.Kind@(entry.Name is null ? "" : $" · {entry.Name}")</span>
                         </div>
-                        @if (t is { Kind: "tool-call", Name: "write_profile" })
+                        @if (entry is { Kind: "tool-call", Name: "write_profile" })
                         {
-                            <pre class="withheld">profile: @Product.Hash(t.Content.StartsWith("profile: ", StringComparison.Ordinal) ? t.Content[9..] : t.Content) (@t.Content.Length characters, not shown: the tests read it, people do not)</pre>
+                            <pre class="withheld">@Withheld(entry.Content)</pre>
                         }
-                        else if (t.Content.Length > 600)
+                        else if (entry.Content.Length > 600)
                         {
-                            <details><summary>@t.Content[..160]…</summary><pre>@t.Content</pre></details>
+                            <details>
+                                <summary>@entry.Content[..160]…</summary>
+                                <pre>@entry.Content</pre>
+                            </details>
                         }
                         else
                         {
-                            <pre>@t.Content</pre>
+                            <pre>@entry.Content</pre>
                         }
                     </div>
                 }
@@ -159,7 +182,7 @@ else
         _transcript = Store.Transcript(RunId);
     }
 
-    // Follow the run live while it is the one on the floor.
+    // Follow the run live while it is the one on the floor; a finished run never changes.
     private void OnChanged()
     {
         if (Floor.View().Current?.RunId == RunId || _run?.Finished == false)
@@ -170,6 +193,19 @@ else
                 StateHasChanged();
             });
         }
+    }
+
+    // The developer's write_profile call carries the product. The page shows its hash instead: the same hash the
+    // release station publishes, so the two can be matched without anyone reading the profile.
+    private static string Withheld(string arguments)
+    {
+        const string prefix = "profile: ";
+        string profile = arguments.StartsWith(prefix, StringComparison.Ordinal)
+            ? arguments[prefix.Length..]
+            : arguments;
+
+        return $"profile: {Product.Hash(profile)} ({profile.Length} characters, "
+            + "not shown: the tests read it, people do not)";
     }
 
     public void Dispose() => Floor.Changed -= OnChanged;

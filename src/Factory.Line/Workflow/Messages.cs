@@ -92,9 +92,9 @@ public sealed record RunOutcome(string Bank, bool Accepted, string Reason, strin
 /// A custom workflow event: "station X says Y".
 /// </summary>
 /// <remarks>
-/// Executors raise it with <c>context.AddEventAsync</c>; the host sees it in the event stream next to the
-/// framework's own events. Custom events are how executors report progress without knowing anything about a screen
-/// or a database.
+/// Executors raise it with <c>context.ReportAsync</c> (<see cref="StationReports"/>); the host sees it in the event
+/// stream next to the framework's own events. Custom events are how executors report progress without knowing
+/// anything about a screen or a database.
 /// </remarks>
 /// <param name="station">The station that raised the event.</param>
 /// <param name="message">What happened, in a sentence.</param>
@@ -109,4 +109,20 @@ public sealed class StationEvent(string station, string message) : WorkflowEvent
     /// What happened, in a sentence.
     /// </summary>
     public string Message { get; } = message;
+}
+
+/// <summary>
+/// A C# 14 extension block: one call for a station to say what it did.
+/// </summary>
+internal static class StationReports
+{
+    extension(IWorkflowContext context)
+    {
+        /// <summary>
+        /// Raises a <see cref="StationEvent"/>: what <paramref name="station"/> did, in a sentence, for the control
+        /// room, the logs and the run's records.
+        /// </summary>
+        public ValueTask ReportAsync(string station, string message, CancellationToken cancellationToken) =>
+            context.AddEventAsync(new StationEvent(station, message), cancellationToken);
+    }
 }

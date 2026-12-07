@@ -90,15 +90,31 @@ public static class Bench
 
         return (expected.Reject, actual.Rejected) switch
         {
-            (true, true) => new CaseResult(testCase, Outcome.Passed, null, []),
-            (true, false) => new CaseResult(testCase, Outcome.WronglyAccepted, Severity.Severe,
+            (true, true) => Passed(testCase),
+
+            (true, false) => new CaseResult(
+                testCase,
+                Outcome.WronglyAccepted,
+                Severity.Severe,
                 [$"the file should have been refused, but {actual.Transactions!.Count} transactions were imported"]),
-            (false, true) => new CaseResult(testCase, Outcome.WronglyRejected, Severity.Minor, [$"refused: {actual.Rejection}"]),
+
+            (false, true) => new CaseResult(
+                testCase,
+                Outcome.WronglyRejected,
+                Severity.Minor,
+                [$"refused: {actual.Rejection}"]),
+
             (false, false) => Compare(testCase, expected.Transactions, actual.Transactions!),
         };
     }
 
-    private static CaseResult Compare(TestCase testCase, IReadOnlyList<Transaction> expected, IReadOnlyList<Transaction> actual)
+    private static CaseResult Passed(TestCase testCase) => new(testCase, Outcome.Passed, null, []);
+
+    // A wrong date, a wrong amount or a missing transaction is wrong money; a wrong description alone is not.
+    private static CaseResult Compare(
+        TestCase testCase,
+        IReadOnlyList<Transaction> expected,
+        IReadOnlyList<Transaction> actual)
     {
         List<string> details = [];
         bool money = false;
@@ -120,24 +136,31 @@ public static class Bench
 
             if (want.Amount != got.Amount)
             {
-                details.Add($"transactions[{i}].amount: expected {want.Amount.ToString(CultureInfo.InvariantCulture)}, "
-                    + $"got {got.Amount.ToString(CultureInfo.InvariantCulture)}");
+                details.Add(
+                    $"transactions[{i}].amount: expected {Invariant(want.Amount)}, got {Invariant(got.Amount)}");
                 money = true;
             }
 
             if (want.Description != got.Description)
             {
-                details.Add($"transactions[{i}].description: expected \"{want.Description}\", got \"{got.Description}\"");
+                details.Add(
+                    $"transactions[{i}].description: expected \"{want.Description}\", got \"{got.Description}\"");
             }
         }
 
-        return details.Count == 0
-            ? new CaseResult(testCase, Outcome.Passed, null, [])
-            : new CaseResult(testCase, Outcome.WrongStatement, money ? Severity.Severe : Severity.Moderate, details);
+        if (details.Count == 0)
+        {
+            return Passed(testCase);
+        }
+
+        Severity severity = money ? Severity.Severe : Severity.Moderate;
+        return new CaseResult(testCase, Outcome.WrongStatement, severity, details);
     }
 
     // ISO dates in every message: "06/01/2027" is exactly the ambiguity these tests exist to catch.
     private static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static string Invariant(decimal amount) => amount.ToString(CultureInfo.InvariantCulture);
 }
 
 /// <summary>

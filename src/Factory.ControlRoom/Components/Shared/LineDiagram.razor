@@ -6,7 +6,13 @@
 
 <svg class="line-diagram" viewBox="0 0 1060 260" role="img" aria-label="The production line">
     <defs>
-        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <marker id="arrow"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="7"
+                markerHeight="7"
+                orient="auto-start-reverse">
             <path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead" />
         </marker>
     </defs>
@@ -24,7 +30,12 @@
     @* Forward edges. *@
     @for (int i = 0; i < Line.Length - 1; i++)
     {
-        <line class="edge" x1="@(Line[i].X + 120)" y1="92" x2="@(Line[i + 1].X - 2)" y2="92" marker-end="url(#arrow)" />
+        <line class="edge"
+              x1="@(Line[i].X + 120)"
+              y1="92"
+              x2="@(Line[i + 1].X - 2)"
+              y2="92"
+              marker-end="url(#arrow)" />
     }
 
     @* The loops back to the developer: every rework path is drawn, and counted. *@
@@ -33,7 +44,9 @@
         int count = LoopCount(loop.Marker);
         <g class="@(count > 0 ? "taken" : "")">
             <path class="loop" d="@loop.Path" marker-end="url(#arrow)" />
-            <text class="loop-label" x="@loop.LabelX" y="@loop.LabelY">@loop.Label@(count > 0 ? $" ×{count}" : "")</text>
+            <text class="loop-label" x="@loop.LabelX" y="@loop.LabelY">
+                @loop.Label@(count > 0 ? $" ×{count}" : "")
+            </text>
         </g>
     }
 
@@ -94,8 +107,8 @@
     private int Visits(string id) =>
         id == WorkOrderBox ? (Run is null ? 0 : 1) : Run?.Visits.GetValueOrDefault(id) ?? 0;
 
-    private int LoopCount(string marker) =>
-        Run?.Feed.Count(e => e.Station == Stations.Developer && e.Message.Contains(marker, StringComparison.Ordinal)) ?? 0;
+    private int LoopCount(string marker) => Run?.Feed.Count(report =>
+        report.Station == Stations.Developer && report.Message.Contains(marker, StringComparison.Ordinal)) ?? 0;
 
     private string Css(string id)
     {
@@ -114,12 +127,20 @@
             _ => "idle",
         };
 
-        // The verifier's colour says how its last verdict went.
-        if (id == Stations.Verifier && Run.Feed.LastOrDefault(e => e.Station == Stations.Verifier && e.Message.StartsWith("submission", StringComparison.Ordinal)) is { } verdict)
-        {
-            state += verdict.Message.Contains(": accepted", StringComparison.Ordinal) ? " verdict-ok" : " verdict-bad";
-        }
+        return id == Stations.Verifier ? $"{state} {VerdictCss()}" : state;
+    }
 
-        return state;
+    // The verifier's colour says how its last verdict went: "submission 2: accepted. ..." or "...: rejected. ...".
+    private string VerdictCss()
+    {
+        StationReported? verdict = Run?.Feed.LastOrDefault(report =>
+            report.Station == Stations.Verifier && report.Message.StartsWith("submission", StringComparison.Ordinal));
+
+        return verdict switch
+        {
+            null => "",
+            _ when verdict.Message.Contains(": accepted", StringComparison.Ordinal) => "verdict-ok",
+            _ => "verdict-bad",
+        };
     }
 }

@@ -23,27 +23,35 @@ internal sealed class DevTestStation(LineRun run) : Executor<Candidate>(Stations
 {
     /// <inheritdoc />
     protected override ProtocolBuilder ConfigureProtocol(ProtocolBuilder protocol) =>
-        base.ConfigureProtocol(protocol).SendsMessage<DevTestsPassed>().SendsMessage<DevTestsFailed>().SendsMessage<LineStopped>();
+        base.ConfigureProtocol(protocol)
+            .SendsMessage<DevTestsPassed>()
+            .SendsMessage<DevTestsFailed>()
+            .SendsMessage<LineStopped>();
 
     /// <inheritdoc />
-    public override async ValueTask HandleAsync(Candidate candidate, IWorkflowContext context, CancellationToken cancellationToken = default)
+    public override async ValueTask HandleAsync(
+        Candidate candidate,
+        IWorkflowContext context,
+        CancellationToken cancellationToken = default)
     {
         DevTestReport report = DevTestReport.Run(candidate.Profile, run.WorkOrder.Samples);
-        await context.AddEventAsync(new StationEvent(Stations.DevTests, $"round {candidate.Round}: {report.Summary}"), cancellationToken);
+        await context.ReportAsync(Stations.DevTests, $"round {candidate.Round}: {report.Summary}", cancellationToken);
 
-        object next = report switch
+        if (report.Passed)
         {
-            { Passed: true } => new DevTestsPassed(candidate, run.WorkOrder.Samples.Count),
-            _ when candidate.Round < run.Options.MaxDevRounds => new DevTestsFailed(candidate, report.Text),
-            _ => new LineStopped(Stations.DevTests, $"the samples still fail after {candidate.Round} rounds: {report.Summary}"),
-        };
-
-        if (next is DevTestsFailed)
+            var passed = new DevTestsPassed(candidate, run.WorkOrder.Samples.Count);
+            await context.SendMessageAsync(passed, cancellationToken);
+        }
+        else if (candidate.Round < run.Options.MaxDevRounds)
         {
             LineTelemetry.Rework.Add(1, new KeyValuePair<string, object?>("factory.station", Stations.DevTests));
+            await context.SendMessageAsync(new DevTestsFailed(candidate, report.Text), cancellationToken);
         }
-
-        await context.SendMessageAsync(next, cancellationToken);
+        else
+        {
+            string reason = $"the samples still fail after {candidate.Round} rounds: {report.Summary}";
+            await context.SendMessageAsync(new LineStopped(Stations.DevTests, reason), cancellationToken);
+        }
     }
 }
 
@@ -67,22 +75,29 @@ internal sealed class GatekeeperStation(LineRun run) : Executor<DevTestsPassed>(
 {
     /// <inheritdoc />
     protected override ProtocolBuilder ConfigureProtocol(ProtocolBuilder protocol) =>
-        base.ConfigureProtocol(protocol).SendsMessage<GatePassed>().SendsMessage<GateRejected>().SendsMessage<LineStopped>();
+        base.ConfigureProtocol(protocol)
+            .SendsMessage<GatePassed>()
+            .SendsMessage<GateRejected>()
+            .SendsMessage<LineStopped>();
 
     /// <inheritdoc />
-    public override async ValueTask HandleAsync(DevTestsPassed passed, IWorkflowContext context, CancellationToken cancellationToken = default)
+    public override async ValueTask HandleAsync(
+        DevTestsPassed passed,
+        IWorkflowContext context,
+        CancellationToken cancellationToken = default)
     {
         Candidate candidate = passed.Candidate;
         IReadOnlyList<string> violations = Check(candidate.Profile, run.WorkOrder);
 
         if (violations.Count == 0)
         {
-            await context.AddEventAsync(new StationEvent(Stations.Gatekeeper, "passed: no silent skipping, no hidden transactions"), cancellationToken);
+            await context.ReportAsync(
+                Stations.Gatekeeper, "passed: no silent skipping, no hidden transactions", cancellationToken);
             await context.SendMessageAsync(new GatePassed(candidate), cancellationToken);
             return;
         }
 
-        await context.AddEventAsync(new StationEvent(Stations.Gatekeeper, $"refused: {string.Join("; ", violations)}"), cancellationToken);
+        await context.ReportAsync(Stations.Gatekeeper, $"refused: {string.Join("; ", violations)}", cancellationToken);
         if (candidate.Round < run.Options.MaxDevRounds)
         {
             LineTelemetry.Rework.Add(1, new KeyValuePair<string, object?>("factory.station", Stations.Gatekeeper));
@@ -90,8 +105,8 @@ internal sealed class GatekeeperStation(LineRun run) : Executor<DevTestsPassed>(
         }
         else
         {
-            await context.SendMessageAsync(
-                new LineStopped(Stations.Gatekeeper, $"still refused after {candidate.Round} rounds: {violations[0]}"), cancellationToken);
+            string reason = $"still refused after {candidate.Round} rounds: {violations[0]}";
+            await context.SendMessageAsync(new LineStopped(Stations.Gatekeeper, reason), cancellationToken);
         }
     }
 
@@ -106,16 +121,27 @@ internal sealed class GatekeeperStation(LineRun run) : Executor<DevTestsPassed>(
         }
 
         List<string> violations = [];
-        if (profile!.OnBadRow != BadRow.Reject)
+        if (profile.OnBadRow != BadRow.Reject)
         {
-            violations.Add($"onBadRow is \"{profile.OnBadRow}\": a profile may not drop rows it cannot read, because that loses money "
-                + "without a word. Use \"reject\", and name the rows that are not transactions in skipRowsStartingWith.");
+            violations.Add(
+                $"onBadRow is \"{profile.OnBadRow}\": a profile may not drop rows it cannot read, because that loses "
+                + "money without a word. Use \"reject\", and name the rows that are not transactions in "
+                + "skipRowsStartingWith.");
         }
 
-        IEnumerable<string> descriptions = workOrder.Samples.SelectMany(s => s.Expected.Transactions).Select(t => t.Description);
+        List<string> descriptions =
+        [
+            .. workOrder.Samples
+                .SelectMany(sample => sample.Expected.Transactions)
+                .Select(transaction => transaction.Description),
+        ];
+
         foreach (string prefix in profile.SkipRowsStartingWith)
         {
-            if (descriptions.FirstOrDefault(d => d.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) is { } hidden)
+            string? hidden = descriptions.Find(description =>
+                description.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
+            if (hidden is not null)
             {
                 violations.Add($"skip rule \"{prefix}\" hides a real transaction in the samples (\"{hidden}\").");
             }

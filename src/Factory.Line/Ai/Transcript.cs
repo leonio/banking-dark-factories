@@ -51,7 +51,8 @@ public sealed class Transcript(RunStore store, string runId, bool enabled)
 /// <param name="inner">The client being recorded.</param>
 /// <param name="transcript">The run's transcript.</param>
 /// <param name="station">The station this client serves.</param>
-public sealed class TranscriptChatClient(IChatClient inner, Transcript transcript, string station) : DelegatingChatClient(inner)
+public sealed class TranscriptChatClient(IChatClient inner, Transcript transcript, string station)
+    : DelegatingChatClient(inner)
 {
     private readonly Dictionary<string, string> _toolNames = [];
     private int _seen;
@@ -77,7 +78,9 @@ public sealed class TranscriptChatClient(IChatClient inner, Transcript transcrip
     {
         List<ChatMessage> conversation = RecordRequest(messages, options);
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in base.GetStreamingResponseAsync(conversation, options, cancellationToken))
+        IAsyncEnumerable<ChatResponseUpdate> stream =
+            base.GetStreamingResponseAsync(conversation, options, cancellationToken);
+        await foreach (ChatResponseUpdate update in stream)
         {
             updates.Add(update);
             yield return update;

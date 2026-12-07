@@ -26,17 +26,19 @@ public sealed record Submission(
 /// <summary>
 /// What the verifier answers. Counts and tags only: never a holdout file, an expected value or a case name.
 /// </summary>
-/// <param name="Status">
-/// accepted, rejected, invalid-profile, budget-exhausted, not-calibrated, unknown-bank or invalid-request.
-/// </param>
+/// <param name="Status">One of the <see cref="VerdictStatus"/> values.</param>
 /// <param name="Accepted">True only when every holdout case passed.</param>
-/// <param name="SubmissionNumber">Which submission this was for the run and bank (1-based); 0 when not counted.</param>
+/// <param name="SubmissionNumber">
+/// Which submission this was for the run and bank, counting from 1; 0 when it was not counted.
+/// </param>
 /// <param name="SubmissionsLeft">How many submissions remain in the budget.</param>
 /// <param name="Passed">Holdout cases passed.</param>
 /// <param name="Failed">Holdout cases failed.</param>
 /// <param name="FailedTags">The distinct tags of the failed cases.</param>
 /// <param name="Message">One sentence for the builder.</param>
-/// <param name="Problems">What is wrong with the profile itself: about the candidate, not the holdout, so shareable.</param>
+/// <param name="Problems">
+/// What is wrong with the profile itself. That is about the candidate, not the holdout, so it may be shared.
+/// </param>
 public sealed record Verdict(
     string Status,
     bool Accepted,
@@ -47,6 +49,47 @@ public sealed record Verdict(
     IReadOnlyList<string> FailedTags,
     string Message,
     IReadOnlyList<string> Problems);
+
+/// <summary>
+/// The values of <see cref="Verdict.Status"/>.
+/// </summary>
+public static class VerdictStatus
+{
+    /// <summary>
+    /// Every holdout case passed.
+    /// </summary>
+    public const string Accepted = "accepted";
+
+    /// <summary>
+    /// At least one holdout case failed; the verdict carries the counts and the tags of the failed cases.
+    /// </summary>
+    public const string Rejected = "rejected";
+
+    /// <summary>
+    /// The profile could not be used at all, so no holdout case ran. Counts against the budget.
+    /// </summary>
+    public const string InvalidProfile = "invalid-profile";
+
+    /// <summary>
+    /// The run has used every submission it was allowed for this bank.
+    /// </summary>
+    public const string BudgetExhausted = "budget-exhausted";
+
+    /// <summary>
+    /// The verifier's own calibration is below its threshold, so it accepts nothing.
+    /// </summary>
+    public const string NotCalibrated = "not-calibrated";
+
+    /// <summary>
+    /// The verifier has no holdout set for the bank.
+    /// </summary>
+    public const string UnknownBank = "unknown-bank";
+
+    /// <summary>
+    /// The message was not a submission.
+    /// </summary>
+    public const string InvalidRequest = "invalid-request";
+}
 
 /// <summary>
 /// The contract document served at <c>/.well-known/agent-contract.json</c>.
@@ -119,13 +162,22 @@ public static class VerifierContract
     /// </summary>
     public static ContractDocument BuildDocument(string publicBaseUrl)
     {
-        JsonElement input = AIJsonUtilities.CreateJsonSchema(typeof(Submission), serializerOptions: VerifierJson.Default.Options);
-        JsonElement output = AIJsonUtilities.CreateJsonSchema(typeof(Verdict), serializerOptions: VerifierJson.Default.Options);
-        JsonElement profile = AIJsonUtilities.CreateJsonSchema(typeof(ImportProfile), serializerOptions: ProfileJson.Default.Options);
-        string hash = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{AgentName}\n{Version}\n{input.GetRawText()}\n{output.GetRawText()}\n{profile.GetRawText()}")));
+        JsonElement input = Schema(typeof(Submission), VerifierJson.Default.Options);
+        JsonElement output = Schema(typeof(Verdict), VerifierJson.Default.Options);
+        JsonElement profile = Schema(typeof(ImportProfile), ProfileJson.Default.Options);
 
-        return new ContractDocument(AgentName, "verifier-team", Version, hash, Endpoint(publicBaseUrl), input, output, profile);
+        string hashed = $"{AgentName}\n{Version}\n{input.GetRawText()}\n{output.GetRawText()}\n{profile.GetRawText()}";
+        string hash = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(hashed)));
+
+        return new ContractDocument(
+            AgentName,
+            Owner: "verifier-team",
+            Version,
+            hash,
+            Endpoint(publicBaseUrl),
+            input,
+            output,
+            profile);
     }
 
     /// <summary>
@@ -156,7 +208,7 @@ public static class VerifierContract
                     Description = "Typed input and output (JSON Schema) and a hash to pin.",
                     Required = false,
                     Params = JsonSerializer.SerializeToElement(
-                        new ContractPointer(publicBaseUrl.TrimEnd('/') + "/.well-known/agent-contract.json", contract.Hash),
+                        new ContractPointer(ContractUrl(publicBaseUrl), contract.Hash),
                         VerifierJson.Default.ContractPointer),
                 },
             ],
@@ -176,6 +228,13 @@ public static class VerifierContract
     };
 
     private static string Endpoint(string publicBaseUrl) => publicBaseUrl.TrimEnd('/') + A2APath;
+
+    private static string ContractUrl(string publicBaseUrl) =>
+        publicBaseUrl.TrimEnd('/') + "/.well-known/agent-contract.json";
+
+    // The schema a model or a person would follow, generated from the record and its [Description] attributes.
+    private static JsonElement Schema(Type type, JsonSerializerOptions options) =>
+        AIJsonUtilities.CreateJsonSchema(type, serializerOptions: options);
 }
 
 /// <summary>

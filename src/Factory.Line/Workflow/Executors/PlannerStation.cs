@@ -32,38 +32,40 @@ internal sealed class PlannerStation(AIAgent planner, LineRun run) : Executor<Wo
     /// Declares what this executor sends, so the workflow can check the graph's types when it is built.
     /// </summary>
     protected override ProtocolBuilder ConfigureProtocol(ProtocolBuilder protocol) =>
-        base.ConfigureProtocol(protocol).SendsMessage<ImportPlan>().SendsMessage<LineStopped>();
+        base.ConfigureProtocol(protocol)
+            .SendsMessage<ImportPlan>()
+            .SendsMessage<LineStopped>();
 
     /// <inheritdoc />
-    public override async ValueTask HandleAsync(WorkOrder workOrder, IWorkflowContext context, CancellationToken cancellationToken = default)
+    public override async ValueTask HandleAsync(
+        WorkOrder workOrder,
+        IWorkflowContext context,
+        CancellationToken cancellationToken = default)
     {
-        await context.AddEventAsync(
-            new StationEvent(Stations.Planner, $"planning from the work order and {workOrder.Samples.Count} samples"), cancellationToken);
-
-        string prompt = $"""
-            bank: {workOrder.Bank}
-
-            {workOrder.Brief}
-
-            ## Sample previews
-
-            {string.Join("\n\n", workOrder.Samples.Select(sample => WorkOrder.Preview(sample)))}
-            """;
+        await context.ReportAsync(
+            Stations.Planner,
+            $"planning from the work order and {workOrder.Samples.Count} samples",
+            cancellationToken);
 
         try
         {
             AgentResponse<ImportPlan> response = await planner.RunAsync<ImportPlan>(
-                prompt, session: null, serializerOptions: LineJson.Default.Options, cancellationToken: cancellationToken);
+                Prompt(workOrder),
+                session: null,
+                serializerOptions: LineJson.Default.Options,
+                cancellationToken: cancellationToken);
             ImportPlan plan = response.Result;
 
             run.OpenQuestions.AddRange(plan.OpenQuestions);
             foreach (string question in plan.OpenQuestions)
             {
-                await context.AddEventAsync(new StationEvent(Stations.Planner, $"open question for the analyst: {question}"), cancellationToken);
+                await context.ReportAsync(
+                    Stations.Planner, $"open question for the analyst: {question}", cancellationToken);
             }
 
-            await context.AddEventAsync(
-                new StationEvent(Stations.Planner, $"plan: '{plan.Delimiter}', header on line {plan.HeaderLine}, {plan.DateFormat}, {plan.AmountRule}"),
+            await context.ReportAsync(
+                Stations.Planner,
+                $"plan: '{plan.Delimiter}', header on line {plan.HeaderLine}, {plan.DateFormat}, {plan.AmountRule}",
                 cancellationToken);
             await context.SendMessageAsync(plan, cancellationToken);
         }
@@ -72,4 +74,15 @@ internal sealed class PlannerStation(AIAgent planner, LineRun run) : Executor<Wo
             await context.SendMessageAsync(new LineStopped(Stations.Planner, spent.Message), cancellationToken);
         }
     }
+
+    // The work order and a preview of each sample. The "bank:" line lets the scripted model know which bank it is.
+    private static string Prompt(WorkOrder workOrder) => $"""
+        bank: {workOrder.Bank}
+
+        {workOrder.Brief}
+
+        ## Sample previews
+
+        {string.Join("\n\n", workOrder.Samples.Select(sample => WorkOrder.Preview(sample)))}
+        """;
 }

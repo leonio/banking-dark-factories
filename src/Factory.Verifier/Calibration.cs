@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Factory.Profiles;
 
 namespace Factory.Verifier;
@@ -7,7 +8,9 @@ namespace Factory.Verifier;
 /// </summary>
 /// <param name="Fingerprint">The instruments this calibration was run against.</param>
 /// <param name="At">When it ran (UTC).</param>
-/// <param name="ReferencesPass">Every bank's reference profile passes its holdout. If not, the holdout set is wrong.</param>
+/// <param name="ReferencesPass">
+/// Every bank's reference profile passes its holdout. If not, the holdout set itself is wrong.
+/// </param>
 /// <param name="Mutants">How many mutants were run, across all banks.</param>
 /// <param name="Caught">How many the holdout caught (at least one case failed).</param>
 /// <param name="Survivors">The mutants nobody caught: each one is a blind spot in a holdout set.</param>
@@ -51,16 +54,17 @@ public sealed record Mutant(string Bank, string Name, ImportProfile Profile);
 /// </para>
 /// <para>
 /// The mutants are generated from each reference profile, one plausible mistake at a time: the kinds of mistake a
-/// developer (model or person) actually makes. A mutant that survives is a blind spot, and its name says where to add
+/// developer, model or person, actually makes. A mutant that survives is a blind spot, and its name says where to add
 /// a case.
 /// </para>
 /// <para>
-/// Calibration runs again whenever the instruments change, so a case the verifier team adds counts at once.
+/// Calibration runs again whenever the instruments change, so a case the verifier team adds counts at once. Until the
+/// instruments change, the last result is reused: a calibration replays every mutant against every holdout file.
 /// </para>
 /// </remarks>
 /// <param name="instruments">The instruments.</param>
 /// <param name="store">Where calibrations are recorded.</param>
-/// <param name="logger">Logs each calibration.</param>
+/// <param name="logger">Logs each calibration where the verifier team will see it.</param>
 public sealed class Calibration(Instruments instruments, VerifierStore store, ILogger<Calibration> logger)
 {
     private readonly Lock _lock = new();
@@ -82,23 +86,76 @@ public sealed class Calibration(Instruments instruments, VerifierStore store, IL
             {
                 Latest = Run(fingerprint);
                 store.RecordCalibration(Latest);
-                logger.LogInformation(
-                    "Calibration {Fingerprint}: references {References}, {Caught} of {Mutants} mutants caught, score {Score:P0}, survivors: {Survivors}",
-                    Latest.Fingerprint,
-                    Latest.ReferencesPass ? "pass" : "FAIL",
-                    Latest.Caught,
-                    Latest.Mutants,
-                    Latest.Score,
-                    Latest.Survivors.Count == 0 ? "none" : string.Join("; ", Latest.Survivors));
+                Log(Latest);
             }
 
             return Latest;
         }
     }
 
+    /// <summary>
+    /// The plausible mistakes, applied to a reference profile one at a time.
+    /// </summary>
+    /// <remarks>
+    /// Each mistake applies only where it means something: there is no thousands separator to drop from a profile that
+    /// has none.
+    /// </remarks>
+    public static IEnumerable<Mutant> MutantsOf(string bank, ImportProfile reference)
+    {
+        IReadOnlyList<string> swapped = [.. reference.DateFormats.Select(SwapDayAndMonth)];
+
+        yield return new(
+            bank,
+            "day and month swapped",
+            reference with { DateFormats = swapped });
+
+        yield return new(
+            bank,
+            "lenient date order (tries the swapped format first)",
+            reference with { DateFormats = [.. swapped, .. reference.DateFormats] });
+
+        yield return new(
+            bank,
+            "decimal separator flipped",
+            reference with
+            {
+                DecimalSeparator = reference.DecimalSeparator == "," ? "." : ",",
+                ThousandsSeparator = reference.ThousandsSeparator switch { "." => ",", "," => ".", var other => other },
+            });
+
+        if (reference.ThousandsSeparator is { Length: > 0 })
+        {
+            yield return new(
+                bank,
+                "thousands separator dropped",
+                reference with { ThousandsSeparator = null });
+        }
+
+        if (reference.Columns is { Debit: not null, Credit: not null } columns)
+        {
+            yield return new(
+                bank,
+                "money in and money out swapped",
+                reference with { Columns = columns with { Debit = columns.Credit, Credit = columns.Debit } });
+        }
+
+        yield return new(
+            bank,
+            "bad rows skipped instead of refused",
+            reference with { OnBadRow = BadRow.Skip });
+
+        if (reference.SkipRowsStartingWith.Count > 0)
+        {
+            yield return new(
+                bank,
+                "skip rules dropped",
+                reference with { SkipRowsStartingWith = [] });
+        }
+    }
+
     private CalibrationResult Run(string fingerprint)
     {
-        using var span = VerifierTelemetry.Source.StartActivity("calibrate");
+        using Activity? span = VerifierTelemetry.Source.StartActivity("calibrate");
         List<string> problems = [];
         List<string> survivors = [];
         int mutants = 0;
@@ -106,14 +163,14 @@ public sealed class Calibration(Instruments instruments, VerifierStore store, IL
 
         foreach (string bank in instruments.Banks())
         {
-            IReadOnlyList<TestCase> holdout = instruments.Holdout(bank);
             if (instruments.Reference(bank, out IReadOnlyList<string> invalid) is not { } reference)
             {
                 problems.Add($"{bank}: the reference profile is invalid: {string.Join("; ", invalid)}");
                 continue;
             }
 
-            foreach (CaseResult failed in Bench.Run(reference, holdout).Where(r => !r.Passed))
+            IReadOnlyList<TestCase> holdout = instruments.Holdout(bank);
+            foreach (CaseResult failed in Bench.Run(reference, holdout).Where(result => !result.Passed))
             {
                 problems.Add($"{bank}: the reference fails {failed.Case.Name}: {string.Join("; ", failed.Details)}");
             }
@@ -132,52 +189,31 @@ public sealed class Calibration(Instruments instruments, VerifierStore store, IL
             }
         }
 
-        bool referencesPass = problems.Count == 0;
         span?.SetTag("verifier.mutants", mutants);
         span?.SetTag("verifier.caught", caught);
-        return new CalibrationResult(fingerprint, DateTimeOffset.UtcNow, referencesPass, mutants, caught, survivors, problems);
+        return new CalibrationResult(
+            fingerprint,
+            DateTimeOffset.UtcNow,
+            ReferencesPass: problems.Count == 0,
+            mutants,
+            caught,
+            survivors,
+            problems);
     }
 
-    /// <summary>
-    /// The plausible mistakes, applied to a reference profile one at a time. Each applies only where it means
-    /// something: there is no thousands separator to drop from a profile that has none.
-    /// </summary>
-    public static IEnumerable<Mutant> MutantsOf(string bank, ImportProfile reference)
-    {
-        IReadOnlyList<string> swapped = [.. reference.DateFormats.Select(SwapDayAndMonth)];
-
-        yield return new(bank, "day and month swapped", reference with { DateFormats = swapped });
-        yield return new(bank, "lenient date order (tries the swapped format first)", reference with { DateFormats = [.. swapped, .. reference.DateFormats] });
-        yield return new(bank, "decimal separator flipped", reference with
-        {
-            DecimalSeparator = reference.DecimalSeparator == "," ? "." : ",",
-            ThousandsSeparator = reference.ThousandsSeparator switch { "." => ",", "," => ".", var other => other },
-        });
-
-        if (reference.ThousandsSeparator is { Length: > 0 })
-        {
-            yield return new(bank, "thousands separator dropped", reference with { ThousandsSeparator = null });
-        }
-
-        if (reference.Columns is { Debit: not null, Credit: not null } columns)
-        {
-            yield return new(bank, "money in and money out swapped", reference with
-            {
-                Columns = columns with { Debit = columns.Credit, Credit = columns.Debit },
-            });
-        }
-
-        yield return new(bank, "bad rows skipped instead of refused", reference with { OnBadRow = BadRow.Skip });
-
-        if (reference.SkipRowsStartingWith.Count > 0)
-        {
-            yield return new(bank, "skip rules dropped", reference with { SkipRowsStartingWith = [] });
-        }
-    }
+    private void Log(CalibrationResult result) => logger.LogInformation(
+        "Calibration {Fingerprint}: references {References}, {Caught} of {Mutants} mutants caught, score {Score:P0}, "
+        + "survivors: {Survivors}",
+        result.Fingerprint,
+        result.ReferencesPass ? "pass" : "FAIL",
+        result.Caught,
+        result.Mutants,
+        result.Score,
+        result.Survivors.Count == 0 ? "none" : string.Join("; ", result.Survivors));
 
     // "dd/MM/yyyy" becomes "MM/dd/yyyy": the classic import bug, and invisible on any day after the 12th.
     private static string SwapDayAndMonth(string format) =>
-        string.Create(format.Length, format, (span, source) =>
+        string.Create(format.Length, format, static (span, source) =>
         {
             for (int i = 0; i < source.Length; i++)
             {

@@ -64,7 +64,8 @@ public static class LineTelemetry
     /// <summary>
     /// Finished runs, by bank and outcome.
     /// </summary>
-    public static readonly Counter<long> Runs = Meter.CreateCounter<long>("factory.runs", description: "Runs finished, by bank and outcome.");
+    public static readonly Counter<long> Runs = Meter.CreateCounter<long>(
+        "factory.runs", description: "Runs finished, by bank and outcome.");
 
     /// <summary>
     /// Candidates sent back to the developer, by the station that sent them back.

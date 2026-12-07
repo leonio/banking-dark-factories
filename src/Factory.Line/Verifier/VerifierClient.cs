@@ -30,6 +30,11 @@ namespace Factory.Line.Verifier;
 /// </remarks>
 public sealed class VerifierClient : IDisposable
 {
+    /// <summary>
+    /// The contract extension the verifier's card carries: part of what the two teams agreed.
+    /// </summary>
+    public const string ContractExtensionUri = "https://github.com/leonio/banking-dark-factories#agent-contract-v1";
+
     private readonly VerifierSettings _settings;
     private readonly ILogger<VerifierClient> _logger;
     private readonly HttpClient _http;
@@ -79,34 +84,18 @@ public sealed class VerifierClient : IDisposable
             }
 
             AgentCard card = await DiscoverAsync(cancellationToken);
-
-            // The card advertises the contract through an extension; fetch it and check the card and document agree.
-            AgentExtension extension = card.Capabilities?.Extensions?.FirstOrDefault(e => e.Uri.Contains("#agent-contract", StringComparison.Ordinal))
-                ?? throw new InvalidOperationException("The verifier's card does not advertise a contract.");
-            ContractPointer pointer = extension.Params?.Deserialize(LineJson.Default.ContractPointer)
-                ?? throw new InvalidOperationException("The contract extension has no parameters.");
-
-            // The contract URL is built from the verifier's public base URL; fetch it through the address the line uses.
-            ContractView contract = await _http.GetFromJsonAsync(new Uri(pointer.ContractUrl).PathAndQuery, LineJson.Default.ContractView, cancellationToken)
-                ?? throw new InvalidOperationException("The verifier's contract document is empty.");
-
-            if (contract.Hash != pointer.Hash)
-            {
-                throw new InvalidOperationException($"The verifier's card says {pointer.Hash} but its contract says {contract.Hash}.");
-            }
-
-            if (Pinned && _settings.PinnedContractHash != contract.Hash)
-            {
-                throw new InvalidOperationException(
-                    $"The verifier now publishes contract {contract.Hash}, but the line is pinned to {_settings.PinnedContractHash}. "
-                    + "A changed gauge needs a person to approve it.");
-            }
+            ContractView contract = await ReadContractAsync(card, cancellationToken);
+            CheckPin(contract);
 
             // AsAIAgent: an AIAgent over the A2A client, using the binding the card advertises (HTTP+JSON here).
             ContractHash = contract.Hash;
             _agent = card.AsAIAgent(_http);
-            _logger.LogInformation("Connected to {Agent} {Version}, contract {Hash} ({Pin})",
-                card.Name, card.Version, contract.Hash, Pinned ? "pinned" : "not pinned");
+            _logger.LogInformation(
+                "Connected to {Agent} {Version}, contract {Hash} ({Pin})",
+                card.Name,
+                card.Version,
+                contract.Hash,
+                Pinned ? "pinned" : "not pinned");
         }
         finally
         {
@@ -123,8 +112,8 @@ public sealed class VerifierClient : IDisposable
 
         // A new session per submission: each verification stands alone, and the verifier keeps no conversation.
         AgentSession session = await _agent!.CreateSessionAsync(cancellationToken);
-        AgentResponse response = await _agent.RunAsync(
-            JsonSerializer.Serialize(submission, LineJson.Default.SubmissionRequest), session, cancellationToken: cancellationToken);
+        string message = JsonSerializer.Serialize(submission, LineJson.Default.SubmissionRequest);
+        AgentResponse response = await _agent.RunAsync(message, session, cancellationToken: cancellationToken);
 
         return JsonSerializer.Deserialize(response.Text, LineJson.Default.VerdictView)
             ?? throw new InvalidOperationException("The verifier answered with something that is not a verdict.");
@@ -164,20 +153,57 @@ public sealed class VerifierClient : IDisposable
         _connecting.Dispose();
     }
 
+    // Standard A2A discovery: GET {base}/.well-known/agent-card.json, retried while the verifier starts up.
     private async Task<AgentCard> DiscoverAsync(CancellationToken cancellationToken)
     {
+        var resolver = new A2ACardResolver(_settings.BaseUrl, _http);
         for (int attempt = 1; ; attempt++)
         {
             try
             {
-                // Standard A2A discovery: GET {base}/.well-known/agent-card.json
-                return await new A2ACardResolver(_settings.BaseUrl, _http).GetAgentCardAsync(cancellationToken);
+                return await resolver.GetAgentCardAsync(cancellationToken);
             }
-            catch (Exception failure) when (attempt < 30 && failure is HttpRequestException or TaskCanceledException or A2AException)
+            catch (Exception failure)
+                when (attempt < 30 && failure is HttpRequestException or TaskCanceledException or A2AException)
             {
-                _logger.LogInformation("Waiting for the verifier at {Url} ({Reason})", _settings.BaseUrl, failure.GetType().Name);
+                _logger.LogInformation(
+                    "Waiting for the verifier at {Url} ({Reason})", _settings.BaseUrl, failure.GetType().Name);
                 await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
             }
+        }
+    }
+
+    // The card points at the contract through an extension; fetch the contract and check the two agree.
+    private async Task<ContractView> ReadContractAsync(AgentCard card, CancellationToken cancellationToken)
+    {
+        AgentExtension extension = card.Capabilities?.Extensions?.FirstOrDefault(e => e.Uri == ContractExtensionUri)
+            ?? throw new InvalidOperationException("The verifier's card does not advertise a contract.");
+
+        ContractPointer pointer = extension.Params?.Deserialize(LineJson.Default.ContractPointer)
+            ?? throw new InvalidOperationException("The contract extension has no parameters.");
+
+        // The contract URL is built from the verifier's public base URL; fetch it through the address the line uses.
+        string path = new Uri(pointer.ContractUrl).PathAndQuery;
+        ContractView contract = await _http.GetFromJsonAsync(path, LineJson.Default.ContractView, cancellationToken)
+            ?? throw new InvalidOperationException("The verifier's contract document is empty.");
+
+        if (contract.Hash != pointer.Hash)
+        {
+            throw new InvalidOperationException(
+                $"The verifier's card says {pointer.Hash} but its contract says {contract.Hash}.");
+        }
+
+        return contract;
+    }
+
+    // A pinned line refuses a gauge that has changed since a person last approved it.
+    private void CheckPin(ContractView contract)
+    {
+        if (Pinned && _settings.PinnedContractHash != contract.Hash)
+        {
+            throw new InvalidOperationException(
+                $"The verifier now publishes contract {contract.Hash}, but the line is pinned to "
+                + $"{_settings.PinnedContractHash}. A changed gauge needs a person to approve it.");
         }
     }
 }

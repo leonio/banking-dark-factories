@@ -30,7 +30,8 @@ namespace Factory.Line.Workflow.Executors;
 /// <param name="developer">The developer agent.</param>
 /// <param name="workbench">The developer's tools and its current profile.</param>
 /// <param name="run">The run this station belongs to.</param>
-internal sealed class DeveloperStation(AIAgent developer, Workbench workbench, LineRun run) : Executor(Stations.Developer)
+internal sealed class DeveloperStation(AIAgent developer, Workbench workbench, LineRun run)
+    : Executor(Stations.Developer)
 {
     private AgentSession? _session;
 
@@ -40,32 +41,60 @@ internal sealed class DeveloperStation(AIAgent developer, Workbench workbench, L
     protected override ProtocolBuilder ConfigureProtocol(ProtocolBuilder protocol) =>
         protocol
             .ConfigureRoutes(routes => routes
-                .AddHandler<ImportPlan>((plan, context, ct) =>
-                    BuildAsync(1, "building from the plan", FirstBuild(plan), context, ct))
-                .AddHandler<DevTestsFailed>((failed, context, ct) =>
-                    BuildAsync(failed.Candidate.Round + 1, "rework: the samples fail", SamplesFailed(failed), context, ct))
-                .AddHandler<GateRejected>((rejected, context, ct) =>
-                    BuildAsync(rejected.Candidate.Round + 1, "rework: the gatekeeper refused it", GateRefused(rejected), context, ct))
-                .AddHandler<HoldoutFeedback>((feedback, context, ct) =>
-                    BuildAsync(
-                        1,
-                        $"rework: the verifier rejected it ({string.Join(", ", feedback.Verdict.FailedTags)})",
-                        VerifierRejected(feedback),
-                        context,
-                        ct)))
+                .AddHandler<ImportPlan>(OnPlanAsync)
+                .AddHandler<DevTestsFailed>(OnSamplesFailedAsync)
+                .AddHandler<GateRejected>(OnGateRefusedAsync)
+                .AddHandler<HoldoutFeedback>(OnVerifierRejectedAsync))
             .SendsMessage<Candidate>()
             .SendsMessage<LineStopped>();
 
-    private async ValueTask BuildAsync(int round, string why, string instruction, IWorkflowContext context, CancellationToken cancellationToken)
+    private ValueTask OnPlanAsync(ImportPlan plan, IWorkflowContext context, CancellationToken cancellationToken) =>
+        BuildAsync(1, "building from the plan", FirstBuild(plan), context, cancellationToken);
+
+    private ValueTask OnSamplesFailedAsync(
+        DevTestsFailed failed, IWorkflowContext context, CancellationToken cancellationToken) =>
+        BuildAsync(
+            failed.Candidate.Round + 1,
+            "rework: the samples fail",
+            SamplesFailed(failed),
+            context,
+            cancellationToken);
+
+    private ValueTask OnGateRefusedAsync(
+        GateRejected rejected, IWorkflowContext context, CancellationToken cancellationToken) =>
+        BuildAsync(
+            rejected.Candidate.Round + 1,
+            "rework: the gatekeeper refused it",
+            GateRefused(rejected),
+            context,
+            cancellationToken);
+
+    // Holdout feedback starts a new build cycle, so the rounds count from 1 again; the verifier's budget bounds it.
+    private ValueTask OnVerifierRejectedAsync(
+        HoldoutFeedback feedback, IWorkflowContext context, CancellationToken cancellationToken) =>
+        BuildAsync(
+            1,
+            $"rework: the verifier rejected it ({string.Join(", ", feedback.Verdict.FailedTags)})",
+            VerifierRejected(feedback),
+            context,
+            cancellationToken);
+
+    private async ValueTask BuildAsync(
+        int round,
+        string why,
+        string instruction,
+        IWorkflowContext context,
+        CancellationToken cancellationToken)
     {
-        await context.AddEventAsync(new StationEvent(Stations.Developer, $"round {round}, {why}"), cancellationToken);
+        await context.ReportAsync(Stations.Developer, $"round {round}, {why}", cancellationToken);
 
         try
         {
             _session ??= await developer.CreateSessionAsync(cancellationToken);
-            AgentResponse response = await developer.RunAsync(instruction, _session, cancellationToken: cancellationToken);
+            AgentResponse response =
+                await developer.RunAsync(instruction, _session, cancellationToken: cancellationToken);
 
-            await context.AddEventAsync(new StationEvent(Stations.Developer, $"says: {response.Text}"), cancellationToken);
+            await context.ReportAsync(Stations.Developer, $"says: {response.Text}", cancellationToken);
             await context.SendMessageAsync(new Candidate(workbench.Profile, round, response.Text), cancellationToken);
         }
         catch (TokenBudgetExceededException spent)

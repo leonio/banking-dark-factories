@@ -49,15 +49,15 @@ public sealed class Workbench(WorkOrder workOrder)
     private string ReadSample([Description("The sample name from list_samples")] string name)
     {
         string wanted = name.EndsWith(".csv", StringComparison.Ordinal) ? name[..^4] : name;
-        if (workOrder.Samples.FirstOrDefault(s => s.Name == wanted) is not { } sample)
+        if (workOrder.Samples.FirstOrDefault(sample => sample.Name == wanted) is not { } sample)
         {
             return $"No sample called '{name}'. Call list_samples.";
         }
 
-        return new StringBuilder(WorkOrder.Preview(sample, maxLines: 200))
-            .Append("\n\nExpected transactions:\n")
-            .Append(JsonSerializer.Serialize(sample.Expected.Transactions, ProfileJson.Default.IReadOnlyListTransaction))
-            .ToString();
+        string expected = JsonSerializer.Serialize(
+            sample.Expected.Transactions, ProfileJson.Default.IReadOnlyListTransaction);
+
+        return $"{WorkOrder.Preview(sample, maxLines: 200)}\n\nExpected transactions:\n{expected}";
     }
 
     [Description("Saves the complete import profile (one JSON document), replacing the previous version.")]
@@ -86,19 +86,24 @@ public sealed record DevTestReport(bool Passed, string Summary, string Text)
     {
         if (string.IsNullOrWhiteSpace(profileJson))
         {
-            return new DevTestReport(false, "no profile written yet", "No profile has been written yet. Call write_profile first.");
+            return new DevTestReport(
+                Passed: false,
+                Summary: "no profile written yet",
+                Text: "No profile has been written yet. Call write_profile first.");
         }
 
         if (!ImportProfile.TryParse(profileJson, out ImportProfile? profile, out IReadOnlyList<string> problems))
         {
-            return new DevTestReport(false, $"invalid profile: {problems[0]}",
-                "The profile cannot be used:\n" + string.Join("\n", problems.Select(p => "- " + p)));
+            return new DevTestReport(
+                Passed: false,
+                Summary: $"invalid profile: {problems[0]}",
+                Text: "The profile cannot be used:\n" + string.Join("\n", problems.Select(problem => "- " + problem)));
         }
 
-        IReadOnlyList<CaseResult> results = Bench.Run(profile!, samples);
+        IReadOnlyList<CaseResult> results = Bench.Run(profile, samples);
         string summary = $"{results.PassedCount} of {results.Count} samples pass";
         var text = new StringBuilder(summary + ".");
-        foreach (CaseResult failed in results.Where(r => !r.Passed))
+        foreach (CaseResult failed in results.Where(result => !result.Passed))
         {
             text.Append($"\n\nFAILED {failed.Case.Name} [{string.Join(", ", failed.Case.Tags)}]: {failed.Outcome}");
             foreach (string detail in failed.Details)

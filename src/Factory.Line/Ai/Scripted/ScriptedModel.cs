@@ -98,14 +98,17 @@ public static partial class ScriptedModel
     {
         string bank = BankOf(turn);
         IReadOnlyList<ImportProfile> versions = Versions(bank);
-        int written = turn.AllCalls.Count(c => c.Name == "write_profile");
-        string? lastCall = turn.SinceLastUserMessage.SelectMany(m => m.Contents.OfType<FunctionCallContent>()).LastOrDefault()?.Name;
+        int written = turn.AllCalls.Count(call => call.Name == "write_profile");
+        ImportProfile next = versions[Math.Min(written, versions.Count - 1)];
+        string? lastCall = turn.SinceLastUserMessage
+            .SelectMany(message => message.Contents.OfType<FunctionCallContent>())
+            .LastOrDefault()?.Name;
 
         return lastCall switch
         {
             null when written == 0 => Call("list_samples"),
             "list_samples" => Call("read_sample", ("name", FirstSampleName(turn) ?? "unknown")),
-            null or "read_sample" => Call("write_profile", ("profile", versions[Math.Min(written, versions.Count - 1)].ToJson())),
+            null or "read_sample" => Call("write_profile", ("profile", next.ToJson())),
             "write_profile" => Call("run_dev_tests"),
 
             // A sloppy model: it claims success whatever the tests said. The dev-test station checks for itself.
@@ -116,55 +119,85 @@ public static partial class ScriptedModel
     /// <summary>
     /// The profiles the scripted developer writes for a bank, in order. The last is correct.
     /// </summary>
-    private static IReadOnlyList<ImportProfile> Versions(string bank)
+    private static IReadOnlyList<ImportProfile> Versions(string bank) => bank switch
     {
-        switch (bank)
+        "birch-savings" => BirchVersions(),
+        "dogwood-credit" => DogwoodVersions(),
+        _ => AsterVersions(),
+    };
+
+    private static IReadOnlyList<ImportProfile> AsterVersions()
+    {
+        ImportProfile correct = new()
         {
-            case "birch-savings":
-                ImportProfile birch = new()
-                {
-                    Delimiter = ";",
-                    HeaderLine = 4,
-                    Columns = new() { Date = "Buchungstag", Description = "Verwendungszweck", Debit = "Soll", Credit = "Haben" },
-                    DateFormats = ["dd.MM.yyyy"],
-                    DecimalSeparator = ",",
-                    ThousandsSeparator = ".",
-                };
+            Delimiter = ",",
+            HeaderLine = 1,
+            Columns = new()
+            {
+                Date = "Date",
+                Description = "Description",
+                Amount = "Amount",
+            },
+            DateFormats = ["yyyy-MM-dd"],
+            DecimalSeparator = ".",
+        };
 
-                // v1 forgets the thousands separator: no sample shows one.
-                return [birch with { ThousandsSeparator = null }, birch];
+        // v1 guesses a column name instead of reading the header.
+        ImportProfile guessedColumn = correct with { Columns = correct.Columns with { Amount = "Amount (EUR)" } };
 
-            case "dogwood-credit":
-                ImportProfile dogwood = new()
-                {
-                    Delimiter = "tab",
-                    HeaderLine = 1,
-                    Columns = new() { Date = "Date", Description = "Details", Debit = "Paid out", Credit = "Paid in" },
-                    DateFormats = ["dd/MM/yyyy"],
-                    DecimalSeparator = ".",
-                    ThousandsSeparator = ",",
-                    SkipRowsStartingWith = ["BALANCE BROUGHT FORWARD"],
-                };
+        return [guessedColumn, correct];
+    }
 
-                // "Accept both orders, to be safe with whatever the bank sends."
-                ImportProfile lenient = dogwood with { DateFormats = ["MM/dd/yyyy", "dd/MM/yyyy"] };
+    private static IReadOnlyList<ImportProfile> BirchVersions()
+    {
+        ImportProfile correct = new()
+        {
+            Delimiter = ";",
+            HeaderLine = 4,
+            Columns = new()
+            {
+                Date = "Buchungstag",
+                Description = "Verwendungszweck",
+                Debit = "Soll",
+                Credit = "Haben",
+            },
+            DateFormats = ["dd.MM.yyyy"],
+            DecimalSeparator = ",",
+            ThousandsSeparator = ".",
+        };
 
-                // v1 also skips the balance line by skipping every row it cannot read; the gatekeeper refuses that.
-                return [lenient with { OnBadRow = BadRow.Skip, SkipRowsStartingWith = [] }, lenient, dogwood];
+        // v1 forgets the thousands separator: no sample shows one.
+        ImportProfile noThousands = correct with { ThousandsSeparator = null };
 
-            default:
-                ImportProfile aster = new()
-                {
-                    Delimiter = ",",
-                    HeaderLine = 1,
-                    Columns = new() { Date = "Date", Description = "Description", Amount = "Amount" },
-                    DateFormats = ["yyyy-MM-dd"],
-                    DecimalSeparator = ".",
-                };
+        return [noThousands, correct];
+    }
 
-                // v1 guesses a column name instead of reading the header.
-                return [aster with { Columns = aster.Columns with { Amount = "Amount (EUR)" } }, aster];
-        }
+    private static IReadOnlyList<ImportProfile> DogwoodVersions()
+    {
+        ImportProfile correct = new()
+        {
+            Delimiter = "tab",
+            HeaderLine = 1,
+            Columns = new()
+            {
+                Date = "Date",
+                Description = "Details",
+                Debit = "Paid out",
+                Credit = "Paid in",
+            },
+            DateFormats = ["dd/MM/yyyy"],
+            DecimalSeparator = ".",
+            ThousandsSeparator = ",",
+            SkipRowsStartingWith = ["BALANCE BROUGHT FORWARD"],
+        };
+
+        // v2: "accept both orders, to be safe with whatever the bank sends".
+        ImportProfile lenientDates = correct with { DateFormats = ["MM/dd/yyyy", "dd/MM/yyyy"] };
+
+        // v1 also gets past the balance line by skipping every row it cannot read; the gatekeeper refuses that.
+        ImportProfile skipsBadRows = lenientDates with { OnBadRow = BadRow.Skip, SkipRowsStartingWith = [] };
+
+        return [skipsBadRows, lenientDates, correct];
     }
 
     // ---- helpers ---------------------------------------------------------------------------------------------------

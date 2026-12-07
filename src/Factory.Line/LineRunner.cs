@@ -7,6 +7,9 @@ using Factory.Line.Workflow;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.Logging;
 
+// This project has a Workflow namespace too, so the framework's type needs another name here.
+using AgentWorkflow = Microsoft.Agents.AI.Workflows.Workflow;
+
 namespace Factory.Line;
 
 /// <summary>
@@ -28,7 +31,8 @@ public sealed record StationEntered(string RunId, string Station) : LineEvent(Ru
 /// <summary>
 /// A station said something: one of our <see cref="StationEvent"/>s.
 /// </summary>
-public sealed record StationReported(string RunId, string Station, string Message, DateTimeOffset At) : LineEvent(RunId);
+public sealed record StationReported(string RunId, string Station, string Message, DateTimeOffset At)
+    : LineEvent(RunId);
 
 /// <summary>
 /// A run ended.
@@ -56,7 +60,12 @@ public sealed record RunFinished(string RunId, RunOutcome Outcome) : LineEvent(R
 /// <param name="store">The line's run records.</param>
 /// <param name="verifier">The verifier team's agent.</param>
 /// <param name="logger">Structured logs, which the dashboard links to each run's trace.</param>
-public sealed class LineRunner(FactoryOptions options, StationAgents agents, RunStore store, VerifierClient verifier, ILogger<LineRunner> logger)
+public sealed class LineRunner(
+    FactoryOptions options,
+    StationAgents agents,
+    RunStore store,
+    VerifierClient verifier,
+    ILogger<LineRunner> logger)
 {
     /// <summary>
     /// The last workflow's graph as Mermaid, drawn by the framework (<c>WorkflowVisualizer.ToMermaidString</c>).
@@ -76,8 +85,6 @@ public sealed class LineRunner(FactoryOptions options, StationAgents agents, Run
         string version = agents.StationVersion;
         var meter = new TokenMeter(options.TokenBudgetPerWorkOrder);
         var run = new LineRun(runId, workOrder, options, meter, store, verifier, version);
-        var workbench = new Workbench(workOrder);
-        var transcript = new Transcript(store, runId, options.Telemetry.RecordTranscripts);
         long started = Stopwatch.GetTimestamp();
 
         // The root span: everything below (workflow, agents, model calls, the A2A call into the verifier and the
@@ -88,48 +95,48 @@ public sealed class LineRunner(FactoryOptions options, StationAgents agents, Run
         span?.SetTag("factory.run_id", runId);
         span?.SetTag("factory.bank", bank);
         span?.SetTag("factory.station_version", version);
-        using IDisposable? scope = logger.BeginScope(new Dictionary<string, object> { ["RunId"] = runId, ["Bank"] = bank });
+
+        // Every log written during the run carries the run and the bank, so the dashboard can filter by either.
+        using IDisposable? scope = logger.BeginScope(new Dictionary<string, object>
+        {
+            ["RunId"] = runId,
+            ["Bank"] = bank,
+        });
 
         string model = options.Provider == ModelProvider.Scripted ? "scripted" : options.Model;
-        store.StartRun(runId, bank, options.Provider.ToString(), model, version, span?.TraceId.ToString());
-        observe(new RunStarted(runId, bank, span?.TraceId.ToString(), version));
+        string? traceId = span?.TraceId.ToString();
+        store.StartRun(runId, bank, options.Provider.ToString(), model, version, traceId);
+        observe(new RunStarted(runId, bank, traceId, version));
 
-        RunOutcome? outcome = null;
+        RunOutcome outcome;
         try
         {
             // No gauge, no line: a run does not start until the verifier is found and its contract checks out.
             await verifier.ConnectAsync(cancellationToken);
-            outcome = await StreamAsync(run, workbench, transcript, observe, cancellationToken);
+            outcome = await StreamAsync(run, observe, cancellationToken);
         }
-        catch (Exception failure) when (failure is HttpRequestException or InvalidOperationException or TaskCanceledException)
+        catch (Exception failure)
+            when (failure is HttpRequestException or InvalidOperationException or TaskCanceledException)
         {
             outcome = new RunOutcome(bank, false, $"the verifier could not be used: {failure.Message}", null);
             Report(run, Stations.Stop, outcome.Reason, observe);
         }
 
-        decimal cost = meter.Cost(options.InputPricePerMillion, options.OutputPricePerMillion);
-        store.FinishRun(run, outcome, cost);
-
-        string result = outcome.Accepted ? "accepted" : "stopped";
-        LineTelemetry.Runs.Add(1, new("factory.bank", bank), new("factory.outcome", result));
-        LineTelemetry.RunDuration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds, new KeyValuePair<string, object?>("factory.outcome", result));
-        span?.SetTag("factory.outcome", result);
-        span?.SetTag("factory.submissions", run.Submissions);
-        span?.SetTag("gen_ai.usage.input_tokens", meter.InputTokens);
-        span?.SetTag("gen_ai.usage.output_tokens", meter.OutputTokens);
-        span?.SetStatus(outcome.Accepted ? ActivityStatusCode.Ok : ActivityStatusCode.Error, outcome.Reason);
-        logger.LogInformation("Run {RunId} {Outcome}: {Reason} ({Submissions} submissions, {Tokens} tokens, {Cost:0.0000} USD)",
-            runId, result, outcome.Reason, run.Submissions, meter.InputTokens + meter.OutputTokens, cost);
-
+        Finish(run, outcome, Stopwatch.GetElapsedTime(started), span);
         observe(new RunFinished(runId, outcome));
         return outcome;
     }
 
+    // Builds the workflow for this run and follows its event stream until the run ends.
     private async Task<RunOutcome> StreamAsync(
-        LineRun run, Workbench workbench, Transcript transcript, Action<LineEvent> observe, CancellationToken cancellationToken)
+        LineRun run,
+        Action<LineEvent> observe,
+        CancellationToken cancellationToken)
     {
         string bank = run.WorkOrder.Bank;
-        Microsoft.Agents.AI.Workflows.Workflow workflow = FactoryWorkflow.Build(
+        var workbench = new Workbench(run.WorkOrder);
+        var transcript = new Transcript(store, run.RunId, options.Telemetry.RecordTranscripts);
+        AgentWorkflow workflow = FactoryWorkflow.Build(
             run,
             agents.CreatePlanner(run.Meter, transcript),
             agents.CreateDeveloper(run.Meter, transcript, workbench),
@@ -137,7 +144,9 @@ public sealed class LineRunner(FactoryOptions options, StationAgents agents, Run
         WorkflowMermaid = workflow.ToMermaidString();
 
         RunOutcome? outcome = null;
-        await using StreamingRun stream = await InProcessExecution.RunStreamingAsync(workflow, run.WorkOrder, cancellationToken: cancellationToken);
+        await using StreamingRun stream = await InProcessExecution.RunStreamingAsync(
+            workflow, run.WorkOrder, cancellationToken: cancellationToken);
+
         await foreach (WorkflowEvent evt in stream.WatchStreamAsync(cancellationToken))
         {
             switch (evt)
@@ -157,8 +166,10 @@ public sealed class LineRunner(FactoryOptions options, StationAgents agents, Run
                     break;
 
                 case ExecutorFailedEvent failed:
-                    outcome = new RunOutcome(bank, false, $"{failed.ExecutorId} failed: {failed.Data?.GetType().Name}: {failed.Data?.Message}", null);
-                    Report(run, failed.ExecutorId ?? Stations.Stop, outcome.Reason, observe);
+                    Exception? exception = failed.Data;
+                    string reason = $"{failed.ExecutorId} failed: {exception?.GetType().Name}: {exception?.Message}";
+                    outcome = new RunOutcome(bank, false, reason, null);
+                    Report(run, failed.ExecutorId ?? Stations.Stop, reason, observe);
                     break;
 
                 case WorkflowErrorEvent error:
@@ -170,6 +181,35 @@ public sealed class LineRunner(FactoryOptions options, StationAgents agents, Run
         return outcome ?? new RunOutcome(bank, false, "the workflow ended without an outcome", null);
     }
 
+    // Records how the run ended: in factory.db, in the factory's metrics, on the root span and in the log.
+    private void Finish(LineRun run, RunOutcome outcome, TimeSpan duration, Activity? span)
+    {
+        TokenMeter meter = run.Meter;
+        decimal cost = meter.Cost(options.InputPricePerMillion, options.OutputPricePerMillion);
+        store.FinishRun(run, outcome, cost);
+
+        string result = outcome.Accepted ? "accepted" : "stopped";
+        LineTelemetry.Runs.Add(1, new("factory.bank", run.WorkOrder.Bank), new("factory.outcome", result));
+        LineTelemetry.RunDuration.Record(
+            duration.TotalSeconds, new KeyValuePair<string, object?>("factory.outcome", result));
+
+        span?.SetTag("factory.outcome", result);
+        span?.SetTag("factory.submissions", run.Submissions);
+        span?.SetTag("gen_ai.usage.input_tokens", meter.InputTokens);
+        span?.SetTag("gen_ai.usage.output_tokens", meter.OutputTokens);
+        span?.SetStatus(outcome.Accepted ? ActivityStatusCode.Ok : ActivityStatusCode.Error, outcome.Reason);
+
+        logger.LogInformation(
+            "Run {RunId} {Outcome}: {Reason} ({Submissions} submissions, {Tokens} tokens, {Cost:0.0000} USD)",
+            run.RunId,
+            result,
+            outcome.Reason,
+            run.Submissions,
+            meter.InputTokens + meter.OutputTokens,
+            cost);
+    }
+
+    // What a station said: into the run's records, the structured log, and out to whoever is watching.
     private void Report(LineRun run, string station, string message, Action<LineEvent> observe)
     {
         store.RecordEvent(run.RunId, station, message);

@@ -7,7 +7,7 @@ insert_final_newline = true
 trim_trailing_whitespace = true
 indent_style = space
 indent_size = 4
-max_line_length = 140
+max_line_length = 120
 
 [*.{json,yaml,yml,props,csproj,slnx,razor,css}]
 indent_size = 2

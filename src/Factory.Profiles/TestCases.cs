@@ -30,18 +30,18 @@ public sealed record TestCase(string Name, string Csv, ExpectedImport Expected)
             return [];
         }
 
-        return
-        [
-            .. Directory.EnumerateFiles(folder, "*.csv")
-                .Order(StringComparer.Ordinal)
-                .Select(csv =>
-                {
-                    string expectedPath = Path.ChangeExtension(csv, ".expected.json");
-                    ExpectedImport expected = JsonSerializer.Deserialize(File.ReadAllText(expectedPath), ProfileJson.Default.ExpectedImport)
-                        ?? throw new InvalidDataException($"{expectedPath} is empty.");
-                    return new TestCase(Path.GetFileNameWithoutExtension(csv), File.ReadAllText(csv), expected);
-                }),
-        ];
+        return [.. Directory.EnumerateFiles(folder, "*.csv").Order(StringComparer.Ordinal).Select(Load)];
+    }
+
+    // A case is the export plus the expected statement next to it: aster.csv and aster.expected.json.
+    private static TestCase Load(string csvPath)
+    {
+        string expectedPath = Path.ChangeExtension(csvPath, ".expected.json");
+        using FileStream expectedJson = File.OpenRead(expectedPath);
+        ExpectedImport expected = JsonSerializer.Deserialize(expectedJson, ProfileJson.Default.ExpectedImport)
+            ?? throw new InvalidDataException($"{expectedPath} is empty.");
+
+        return new TestCase(Path.GetFileNameWithoutExtension(csvPath), File.ReadAllText(csvPath), expected);
     }
 }
 

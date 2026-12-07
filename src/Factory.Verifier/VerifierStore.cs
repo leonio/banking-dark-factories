@@ -10,17 +10,70 @@ namespace Factory.Verifier;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Per-case holdout results live here and nowhere else: the line cannot read this file, and the scoreboard only
-/// publishes aggregates.
+/// Per-case holdout results live here and nowhere else: the line cannot read this file, and the scoreboard publishes
+/// only aggregates.
 /// </para>
 /// <para>
 /// SQLite because it is one portable file that works the same on macOS, Windows and Linux, needs no server, and lives
 /// happily in a Docker volume. Plain SQL keeps the schema visible; there are five small tables and nothing an ORM
-/// would add. A connection per call is cheap for SQLite (connections are pooled).
+/// would add. Connections are pooled, so opening one per call is cheap; a submission and its cases are written in one
+/// transaction on one connection.
 /// </para>
 /// </remarks>
 public sealed class VerifierStore
 {
+    private const string Schema = """
+        PRAGMA journal_mode = WAL;
+
+        CREATE TABLE IF NOT EXISTS calibrations (
+            at              TEXT    NOT NULL,
+            fingerprint     TEXT    NOT NULL,
+            mutants         INTEGER NOT NULL,
+            caught          INTEGER NOT NULL,
+            score           REAL    NOT NULL,
+            references_pass INTEGER NOT NULL,
+            survivors       TEXT    NOT NULL,
+            problems        TEXT    NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS submissions (
+            id              INTEGER PRIMARY KEY,
+            at              TEXT    NOT NULL,
+            run_id          TEXT    NOT NULL,
+            bank            TEXT    NOT NULL,
+            number          INTEGER NOT NULL,
+            status          TEXT    NOT NULL,
+            passed          INTEGER NOT NULL,
+            failed          INTEGER NOT NULL,
+            failed_tags     TEXT    NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS submission_cases (
+            submission_id   INTEGER NOT NULL,
+            case_name       TEXT    NOT NULL,
+            outcome         TEXT    NOT NULL,
+            severity        TEXT,
+            details         TEXT    NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS field_runs (
+            id              INTEGER PRIMARY KEY,
+            at              TEXT    NOT NULL,
+            bank            TEXT    NOT NULL,
+            release_run_id  TEXT    NOT NULL,
+            passed          INTEGER NOT NULL,
+            failed          INTEGER NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS field_cases (
+            field_run_id    INTEGER NOT NULL,
+            case_name       TEXT    NOT NULL,
+            outcome         TEXT    NOT NULL,
+            severity        TEXT,
+            tags            TEXT    NOT NULL,
+            details         TEXT    NOT NULL);
+
+        -- The budget check reads one run's submissions for one bank; the scoreboard reads each bank's latest field run.
+        CREATE INDEX IF NOT EXISTS submissions_by_run_and_bank ON submissions (run_id, bank);
+        CREATE INDEX IF NOT EXISTS field_runs_by_bank           ON field_runs (bank);
+        """;
+
     private readonly string _connectionString;
 
     /// <summary>
@@ -29,57 +82,64 @@ public sealed class VerifierStore
     public VerifierStore(VerifierOptions options)
     {
         Directory.CreateDirectory(options.Data);
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.Data, "verifier.db") }.ToString();
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(options.Data, "verifier.db"),
+        }.ToString();
 
-        Execute("""
-            PRAGMA journal_mode = WAL;
-            CREATE TABLE IF NOT EXISTS calibrations (
-                at TEXT NOT NULL, fingerprint TEXT NOT NULL, mutants INTEGER NOT NULL, caught INTEGER NOT NULL,
-                score REAL NOT NULL, references_pass INTEGER NOT NULL, survivors TEXT NOT NULL, problems TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS submissions (
-                id INTEGER PRIMARY KEY, at TEXT NOT NULL, run_id TEXT NOT NULL, bank TEXT NOT NULL, number INTEGER NOT NULL,
-                status TEXT NOT NULL, passed INTEGER NOT NULL, failed INTEGER NOT NULL, failed_tags TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS submission_cases (
-                submission_id INTEGER NOT NULL, case_name TEXT NOT NULL, outcome TEXT NOT NULL, severity TEXT,
-                details TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS field_runs (
-                id INTEGER PRIMARY KEY, at TEXT NOT NULL, bank TEXT NOT NULL, release_run_id TEXT NOT NULL,
-                passed INTEGER NOT NULL, failed INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS field_cases (
-                field_run_id INTEGER NOT NULL, case_name TEXT NOT NULL, outcome TEXT NOT NULL, severity TEXT,
-                tags TEXT NOT NULL, details TEXT NOT NULL);
-            """);
+        using SqliteConnection connection = Open();
+        Execute(connection, Schema);
     }
 
     /// <summary>
     /// Records a calibration.
     /// </summary>
-    public void RecordCalibration(CalibrationResult result) => Execute(
-        "INSERT INTO calibrations VALUES ($at, $fingerprint, $mutants, $caught, $score, $pass, $survivors, $problems)",
-        ("$at", Iso(result.At)),
-        ("$fingerprint", result.Fingerprint),
-        ("$mutants", result.Mutants),
-        ("$caught", result.Caught),
-        ("$score", result.Score),
-        ("$pass", result.ReferencesPass),
-        ("$survivors", Json(result.Survivors)),
-        ("$problems", Json(result.Problems)));
+    public void RecordCalibration(CalibrationResult result)
+    {
+        using SqliteConnection connection = Open();
+        Execute(
+            connection,
+            """
+            INSERT INTO calibrations (at, fingerprint, mutants, caught, score, references_pass, survivors, problems)
+            VALUES ($at, $fingerprint, $mutants, $caught, $score, $pass, $survivors, $problems)
+            """,
+            ("$at", Iso(result.At)),
+            ("$fingerprint", result.Fingerprint),
+            ("$mutants", result.Mutants),
+            ("$caught", result.Caught),
+            ("$score", result.Score),
+            ("$pass", result.ReferencesPass),
+            ("$survivors", Json(result.Survivors)),
+            ("$problems", Json(result.Problems)));
+    }
 
     /// <summary>
     /// How many submissions a run has made for a bank. The budget is enforced here, on the verifier's side.
     /// </summary>
-    public int CountSubmissions(string runId, string bank) => (int)ScalarInt64(
-        "SELECT COUNT(*) FROM submissions WHERE run_id = $run AND bank = $bank", ("$run", runId), ("$bank", bank));
+    public int CountSubmissions(string runId, string bank)
+    {
+        using SqliteConnection connection = Open();
+        return (int)ScalarInt64(
+            connection,
+            "SELECT COUNT(*) FROM submissions WHERE run_id = $run AND bank = $bank",
+            ("$run", runId),
+            ("$bank", bank));
+    }
 
     /// <summary>
     /// Records a submission and, for the verifier team only, its per-case results.
     /// </summary>
     public void RecordSubmission(Submission submission, int number, Verdict verdict, IReadOnlyList<CaseResult> cases)
     {
+        using SqliteConnection connection = Open();
+        using SqliteTransaction transaction = connection.BeginTransaction();
+
         long id = ScalarInt64(
+            connection,
             """
             INSERT INTO submissions (at, run_id, bank, number, status, passed, failed, failed_tags)
-            VALUES ($at, $run, $bank, $number, $status, $passed, $failed, $tags) RETURNING id
+            VALUES ($at, $run, $bank, $number, $status, $passed, $failed, $tags)
+            RETURNING id
             """,
             ("$at", Iso(DateTimeOffset.UtcNow)),
             ("$run", submission.RunId),
@@ -93,13 +153,19 @@ public sealed class VerifierStore
         foreach (CaseResult result in cases)
         {
             Execute(
-                "INSERT INTO submission_cases VALUES ($id, $case, $outcome, $severity, $details)",
+                connection,
+                """
+                INSERT INTO submission_cases (submission_id, case_name, outcome, severity, details)
+                VALUES ($id, $case, $outcome, $severity, $details)
+                """,
                 ("$id", id),
                 ("$case", result.Case.Name),
                 ("$outcome", result.Outcome.ToString()),
                 ("$severity", result.Severity?.ToString()),
                 ("$details", Json(result.Details)));
         }
+
+        transaction.Commit();
     }
 
     /// <summary>
@@ -107,10 +173,15 @@ public sealed class VerifierStore
     /// </summary>
     public void RecordFieldRun(string bank, string releaseRunId, IReadOnlyList<CaseResult> cases)
     {
+        using SqliteConnection connection = Open();
+        using SqliteTransaction transaction = connection.BeginTransaction();
+
         long id = ScalarInt64(
+            connection,
             """
             INSERT INTO field_runs (at, bank, release_run_id, passed, failed)
-            VALUES ($at, $bank, $release, $passed, $failed) RETURNING id
+            VALUES ($at, $bank, $release, $passed, $failed)
+            RETURNING id
             """,
             ("$at", Iso(DateTimeOffset.UtcNow)),
             ("$bank", bank),
@@ -121,7 +192,11 @@ public sealed class VerifierStore
         foreach (CaseResult result in cases)
         {
             Execute(
-                "INSERT INTO field_cases VALUES ($id, $case, $outcome, $severity, $tags, $details)",
+                connection,
+                """
+                INSERT INTO field_cases (field_run_id, case_name, outcome, severity, tags, details)
+                VALUES ($id, $case, $outcome, $severity, $tags, $details)
+                """,
                 ("$id", id),
                 ("$case", result.Case.Name),
                 ("$outcome", result.Outcome.ToString()),
@@ -129,6 +204,8 @@ public sealed class VerifierStore
                 ("$tags", Json(result.Case.Tags)),
                 ("$details", Json(result.Details)));
         }
+
+        transaction.Commit();
     }
 
     /// <summary>
@@ -137,66 +214,83 @@ public sealed class VerifierStore
     public Scoreboard Scoreboard(Instruments instruments, CalibrationResult calibration, double threshold)
     {
         using SqliteConnection connection = Open();
+
+        // One query for every bank's counts, rather than two per bank.
+        Dictionary<string, (int Submissions, int Accepted)> counts = Query(
+                connection,
+                """
+                SELECT bank, COUNT(*), SUM(status = $accepted)
+                FROM submissions
+                GROUP BY bank
+                """,
+                row => (Bank: row.GetString(0), Submissions: row.GetInt32(1), Accepted: row.GetInt32(2)),
+                ("$accepted", VerdictStatus.Accepted))
+            .ToDictionary(row => row.Bank, row => (row.Submissions, row.Accepted));
+
         List<BankScore> banks = [];
         foreach (string bank in instruments.Banks())
         {
-            int submissions = (int)ScalarInt64("SELECT COUNT(*) FROM submissions WHERE bank = $bank", ("$bank", bank));
-            int accepted = (int)ScalarInt64("SELECT COUNT(*) FROM submissions WHERE bank = $bank AND status = 'accepted'", ("$bank", bank));
-            banks.Add(new BankScore(bank, instruments.Holdout(bank).Count, submissions, accepted, LatestField(connection, bank)));
+            (int submissions, int accepted) = counts.GetValueOrDefault(bank);
+            int holdoutCases = instruments.Holdout(bank).Count;
+            banks.Add(new BankScore(bank, holdoutCases, submissions, accepted, LatestField(connection, bank)));
         }
 
-        return new Scoreboard(
-            new CalibrationSummary(
-                calibration.At,
-                calibration.Fingerprint,
-                calibration.Mutants,
-                calibration.Caught,
-                calibration.Score,
-                threshold,
-                calibration.IsCalibrated(threshold),
-                calibration.ReferencesPass,
-                calibration.Survivors,
-                calibration.Problems),
-            banks);
+        var summary = new CalibrationSummary(
+            calibration.At,
+            calibration.Fingerprint,
+            calibration.Mutants,
+            calibration.Caught,
+            calibration.Score,
+            threshold,
+            calibration.IsCalibrated(threshold),
+            calibration.ReferencesPass,
+            calibration.Survivors,
+            calibration.Problems);
+
+        return new Scoreboard(summary, banks);
     }
 
     private static FieldSummary? LatestField(SqliteConnection connection, string bank)
     {
-        (long Id, string At, string Release, int Passed, int Failed) run;
-        using (SqliteCommand latest = Command(connection,
-                   "SELECT id, at, release_run_id, passed, failed FROM field_runs WHERE bank = $bank ORDER BY id DESC LIMIT 1",
-                   ("$bank", bank)))
-        using (SqliteDataReader row = latest.ExecuteReader())
-        {
-            if (!row.Read())
-            {
-                return null;
-            }
+        FieldRunRow? latest = Query(
+                connection,
+                """
+                SELECT id, at, release_run_id, passed, failed
+                FROM field_runs
+                WHERE bank = $bank
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                row => new FieldRunRow(
+                    row.GetInt64(0), row.GetString(1), row.GetString(2), row.GetInt32(3), row.GetInt32(4)),
+                ("$bank", bank))
+            .FirstOrDefault();
 
-            run = (row.GetInt64(0), row.GetString(1), row.GetString(2), row.GetInt32(3), row.GetInt32(4));
+        if (latest is null)
+        {
+            return null;
         }
 
-        List<FieldEscape> escapes = [];
-        using (SqliteCommand failed = Command(connection,
-                   "SELECT case_name, outcome, severity, tags, details FROM field_cases WHERE field_run_id = $id AND outcome <> 'Passed'",
-                   ("$id", run.Id)))
-        using (SqliteDataReader row = failed.ExecuteReader())
-        {
-            while (row.Read())
-            {
-                escapes.Add(new FieldEscape(
-                    Case: row.GetString(0),
-                    Outcome: row.GetString(1),
-                    Severity: row.IsDBNull(2) ? null : row.GetString(2),
-                    Tags: FromJson(row.GetString(3)),
-                    Details: FromJson(row.GetString(4))));
-            }
-        }
+        List<FieldEscape> escapes = Query(
+            connection,
+            """
+            SELECT case_name, outcome, severity, tags, details
+            FROM field_cases
+            WHERE field_run_id = $id AND outcome <> 'Passed'
+            """,
+            row => new FieldEscape(
+                Case: row.GetString(0),
+                Outcome: row.GetString(1),
+                Severity: row.IsDBNull(2) ? null : row.GetString(2),
+                Tags: FromJson(row.GetString(3)),
+                Details: FromJson(row.GetString(4))),
+            ("$id", latest.Id));
 
-        return new FieldSummary(DateTimeOffset.Parse(run.At, CultureInfo.InvariantCulture), run.Release, run.Passed, run.Failed, escapes);
+        DateTimeOffset at = DateTimeOffset.Parse(latest.At, CultureInfo.InvariantCulture);
+        return new FieldSummary(at, latest.Release, latest.Passed, latest.Failed, escapes);
     }
 
-    // ---- SQL helpers ----------------------------------------------------------------------------------------------
+    // ---- SQL helpers -----------------------------------------------------------------------------------------------
     //
     // `params ReadOnlySpan<T>` lets callers pass parameters inline without allocating an array per call.
 
@@ -207,7 +301,10 @@ public sealed class VerifierStore
         return connection;
     }
 
-    private static SqliteCommand Command(SqliteConnection connection, string sql, params ReadOnlySpan<(string Name, object? Value)> parameters)
+    private static SqliteCommand Command(
+        SqliteConnection connection,
+        string sql,
+        ReadOnlySpan<(string Name, object? Value)> parameters)
     {
         SqliteCommand command = connection.CreateCommand();
         command.CommandText = sql;
@@ -219,26 +316,51 @@ public sealed class VerifierStore
         return command;
     }
 
-    private void Execute(string sql, params ReadOnlySpan<(string Name, object? Value)> parameters)
+    private static void Execute(
+        SqliteConnection connection,
+        string sql,
+        params ReadOnlySpan<(string Name, object? Value)> parameters)
     {
-        using SqliteConnection connection = Open();
         using SqliteCommand command = Command(connection, sql, parameters);
         command.ExecuteNonQuery();
     }
 
     // SQLite returns every integer as a 64-bit value.
-    private long ScalarInt64(string sql, params ReadOnlySpan<(string Name, object? Value)> parameters)
+    private static long ScalarInt64(
+        SqliteConnection connection,
+        string sql,
+        params ReadOnlySpan<(string Name, object? Value)> parameters)
     {
-        using SqliteConnection connection = Open();
         using SqliteCommand command = Command(connection, sql, parameters);
         return (long)command.ExecuteScalar()!;
     }
 
+    private static List<T> Query<T>(
+        SqliteConnection connection,
+        string sql,
+        Func<SqliteDataReader, T> read,
+        params ReadOnlySpan<(string Name, object? Value)> parameters)
+    {
+        using SqliteCommand command = Command(connection, sql, parameters);
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<T> rows = [];
+        while (reader.Read())
+        {
+            rows.Add(read(reader));
+        }
+
+        return rows;
+    }
+
     private static string Iso(DateTimeOffset at) => at.ToString("O", CultureInfo.InvariantCulture);
 
-    private static string Json(IReadOnlyList<string> values) => JsonSerializer.Serialize(values, VerifierJson.Default.IReadOnlyListString);
+    private sealed record FieldRunRow(long Id, string At, string Release, int Passed, int Failed);
 
-    private static IReadOnlyList<string> FromJson(string json) => JsonSerializer.Deserialize(json, VerifierJson.Default.ListString) ?? [];
+    private static string Json(IReadOnlyList<string> values) =>
+        JsonSerializer.Serialize(values, VerifierJson.Default.IReadOnlyListString);
+
+    private static IReadOnlyList<string> FromJson(string json) =>
+        JsonSerializer.Deserialize(json, VerifierJson.Default.ListString) ?? [];
 }
 
 /// <summary>
@@ -291,7 +413,12 @@ public sealed record BankScore(string Bank, int HoldoutCases, int Submissions, i
 /// <param name="Passed">Field cases passed.</param>
 /// <param name="Failed">Field cases failed.</param>
 /// <param name="Escapes">Every failed case, in full.</param>
-public sealed record FieldSummary(DateTimeOffset At, string ReleaseRunId, int Passed, int Failed, IReadOnlyList<FieldEscape> Escapes);
+public sealed record FieldSummary(
+    DateTimeOffset At,
+    string ReleaseRunId,
+    int Passed,
+    int Failed,
+    IReadOnlyList<FieldEscape> Escapes);
 
 /// <summary>
 /// A field case a released profile got wrong: an escape.
@@ -301,4 +428,9 @@ public sealed record FieldSummary(DateTimeOffset At, string ReleaseRunId, int Pa
 /// <param name="Severity">Severe, Moderate or Minor.</param>
 /// <param name="Tags">What the case exercises.</param>
 /// <param name="Details">What went wrong.</param>
-public sealed record FieldEscape(string Case, string Outcome, string? Severity, IReadOnlyList<string> Tags, IReadOnlyList<string> Details);
+public sealed record FieldEscape(
+    string Case,
+    string Outcome,
+    string? Severity,
+    IReadOnlyList<string> Tags,
+    IReadOnlyList<string> Details);

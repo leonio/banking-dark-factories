@@ -18,12 +18,14 @@ public sealed record ScriptedTurn(string Station, List<ChatMessage> Messages)
     /// <summary>
     /// Messages after the most recent user message: the tool calls and results of the current turn.
     /// </summary>
-    public IEnumerable<ChatMessage> SinceLastUserMessage => Messages.Skip(Messages.FindLastIndex(m => m.Role == ChatRole.User) + 1);
+    public IEnumerable<ChatMessage> SinceLastUserMessage =>
+        Messages.Skip(Messages.FindLastIndex(message => message.Role == ChatRole.User) + 1);
 
     /// <summary>
     /// Every tool call in the conversation, oldest first.
     /// </summary>
-    public IEnumerable<FunctionCallContent> AllCalls => Messages.SelectMany(m => m.Contents.OfType<FunctionCallContent>());
+    public IEnumerable<FunctionCallContent> AllCalls =>
+        Messages.SelectMany(message => message.Contents.OfType<FunctionCallContent>());
 }
 
 /// <summary>
@@ -43,7 +45,8 @@ public sealed record ScriptedTurn(string Station, List<ChatMessage> Messages)
 /// <param name="station">The station the client serves.</param>
 /// <param name="script">What the "model" says for a given turn.</param>
 /// <param name="delay">How long each answer takes, so people can watch the line work.</param>
-public sealed class ScriptedChatClient(string station, Func<ScriptedTurn, ChatResponse> script, TimeSpan delay) : IChatClient
+public sealed class ScriptedChatClient(string station, Func<ScriptedTurn, ChatResponse> script, TimeSpan delay)
+    : IChatClient
 {
     /// <inheritdoc />
     public async Task<ChatResponse> GetResponseAsync(
@@ -81,7 +84,8 @@ public sealed class ScriptedChatClient(string station, Func<ScriptedTurn, ChatRe
     public object? GetService(Type serviceType, object? serviceKey = null) => (serviceType, serviceKey) switch
     {
         (_, not null) => null,
-        _ when serviceType == typeof(ChatClientMetadata) => new ChatClientMetadata("scripted", null, $"scripted-{station}"),
+        _ when serviceType == typeof(ChatClientMetadata) =>
+            new ChatClientMetadata("scripted", providerUri: null, defaultModelId: $"scripted-{station}"),
         _ when serviceType.IsInstanceOfType(this) => this,
         _ => null,
     };

@@ -30,12 +30,12 @@ public static class VerifierTelemetry
     /// <summary>
     /// Submissions judged, by bank and status.
     /// </summary>
-    public static readonly Counter<long> Submissions =
-        Meter.CreateCounter<long>("verifier.submissions", description: "Submissions judged, by bank and status.");
+    public static readonly Counter<long> Submissions = Meter.CreateCounter<long>(
+        "verifier.submissions", description: "Submissions judged, by bank and status.");
 
     /// <summary>
     /// Field escapes, by bank and severity.
     /// </summary>
-    public static readonly Counter<long> Escapes =
-        Meter.CreateCounter<long>("verifier.field.escapes", description: "Accepted profiles that got a field file wrong.");
+    public static readonly Counter<long> Escapes = Meter.CreateCounter<long>(
+        "verifier.field.escapes", description: "Accepted profiles that got a field file wrong.");
 }

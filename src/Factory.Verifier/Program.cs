@@ -15,6 +15,7 @@ using A2A.AspNetCore;
 using Factory.Verifier;
 using Microsoft.Agents.AI.Hosting;
 using Microsoft.Agents.AI.Hosting.A2A;
+using Microsoft.AspNetCore.Http.HttpResults;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -24,7 +25,7 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 // Options from the "Verifier" section, or Verifier__* environment variables in Docker. The configuration binding
 // source generator (Directory.Build.props) turns this Get<T>() into compiled code instead of reflection.
-VerifierOptions options = builder.Configuration.GetSection("Verifier").Get<VerifierOptions>() ?? new VerifierOptions();
+VerifierOptions options = builder.Configuration.GetSection("Verifier").Get<VerifierOptions>() ?? new();
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton<Instruments>();
 builder.Services.AddSingleton<VerifierStore>();
@@ -35,7 +36,9 @@ builder.Services.AddSingleton<FieldRun>();
 // Auth: the A2A endpoint is protected by the host, because the framework does not do it for us.
 builder.Services
     .AddAuthentication(BearerTokenHandler.SchemeName)
-    .AddScheme<BearerTokenHandler.Settings, BearerTokenHandler>(BearerTokenHandler.SchemeName, s => s.Token = options.Token);
+    .AddScheme<BearerTokenHandler.Settings, BearerTokenHandler>(
+        BearerTokenHandler.SchemeName,
+        settings => settings.Token = options.Token);
 builder.Services.AddAuthorization();
 
 // Minimal APIs serialise through source-generated contexts too. With reflection-based JSON switched off, ASP.NET has
@@ -57,6 +60,8 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOIN
         .ConfigureResource(resource => resource.AddService(builder.Configuration["OTEL_SERVICE_NAME"] ?? "verifier"))
         .WithTracing(tracing => tracing
             .AddSource(VerifierTelemetry.Name, "Microsoft.Agents.AI*", "A2A*")
+
+            // Only the requests worth a trace: verifications and field runs, not health checks or scoreboard polls.
             .AddAspNetCoreInstrumentation(aspnet => aspnet.Filter = http =>
                 http.Request.Path.StartsWithSegments("/a2a") || http.Request.Path.StartsWithSegments("/field")))
         .WithMetrics(metrics => metrics
@@ -80,7 +85,9 @@ builder.Services.UseClaimsBasedAgentIsolation();
 // can take its dependencies from DI like anything else. AddA2AServer then wraps it in an A2A server (task store,
 // message handling), and MapA2AHttpJson below exposes that server over HTTP.
 IHostedAgentBuilder verifierAgent = builder
-    .AddAIAgent(VerifierContract.AgentName, (services, _) => new VerifierAgent(services.GetRequiredService<HoldoutVerifier>()))
+    .AddAIAgent(
+        VerifierContract.AgentName,
+        (services, _) => new VerifierAgent(services.GetRequiredService<HoldoutVerifier>()))
     .AddA2AServer();
 
 WebApplication app = builder.Build();
@@ -92,25 +99,31 @@ ContractDocument contract = VerifierContract.BuildDocument(options.PublicBaseUrl
 // Discovery: the standard A2A card, and the contract document it links to. Both are public; calling is not.
 app.MapGet("/healthz", () => "ok");
 app.MapWellKnownAgentCard(VerifierContract.BuildCard(contract, options.PublicBaseUrl));
-app.MapGet("/.well-known/agent-contract.json", () => TypedResults.Json(contract, VerifierJson.Default.ContractDocument));
+app.MapGet(
+    "/.well-known/agent-contract.json",
+    () => TypedResults.Json(contract, VerifierJson.Default.ContractDocument));
 
 // The A2A HTTP+JSON binding (POST {path}/message:send and friends), protected.
 app.MapA2AHttpJson(verifierAgent, VerifierContract.A2APath).RequireAuthorization();
 
-// For the control room: the aggregates, and the field run.
-app.MapGet("/scoreboard", (VerifierStore store, Instruments instruments, Calibration calibration) =>
-        TypedResults.Json(store.Scoreboard(instruments, calibration.Current(), options.CalibrationThreshold), VerifierJson.Default.Scoreboard))
-    .RequireAuthorization();
-app.MapPost("/field", (FieldRun field, VerifierStore store, Instruments instruments, Calibration calibration) =>
+// For the control room: the aggregates, and the field run. Every service here is a singleton, so they are resolved
+// once, up front.
+VerifierStore store = app.Services.GetRequiredService<VerifierStore>();
+Instruments instruments = app.Services.GetRequiredService<Instruments>();
+Calibration calibration = app.Services.GetRequiredService<Calibration>();
+FieldRun fieldRun = app.Services.GetRequiredService<FieldRun>();
+
+app.MapGet("/scoreboard", () => CurrentScoreboard()).RequireAuthorization();
+app.MapPost("/field", () =>
     {
-        field.Run();
-        return TypedResults.Json(store.Scoreboard(instruments, calibration.Current(), options.CalibrationThreshold), VerifierJson.Default.Scoreboard);
+        fieldRun.Run();
+        return CurrentScoreboard();
     })
     .RequireAuthorization();
 
 // Calibrate before answering anyone. Calibration logs its result where the verifier team will see it, and runs
 // again by itself whenever the instruments change.
-CalibrationResult first = app.Services.GetRequiredService<Calibration>().Current();
+CalibrationResult first = calibration.Current();
 foreach (string problem in first.Problems)
 {
     app.Logger.LogError("Calibration problem: {Problem}", problem);
@@ -118,3 +131,8 @@ foreach (string problem in first.Problems)
 
 app.Logger.LogInformation("Verifier contract {Hash} at {Url}", contract.Hash, contract.Endpoint);
 await app.RunAsync();
+
+// The scoreboard for the instruments as they are now: aggregates only, plus field results in full.
+JsonHttpResult<Scoreboard> CurrentScoreboard() => TypedResults.Json(
+    store.Scoreboard(instruments, calibration.Current(), options.CalibrationThreshold),
+    VerifierJson.Default.Scoreboard);

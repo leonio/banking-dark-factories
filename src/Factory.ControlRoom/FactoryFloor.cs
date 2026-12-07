@@ -17,6 +17,10 @@ namespace Factory.ControlRoom;
 /// One run at a time, in the order asked, so a demo always tells the same story. A real factory would run many lines
 /// side by side; nothing in the line itself assumes it is alone.
 /// </para>
+/// <para>
+/// The state is mutated only under a lock, and pages only ever see <see cref="FloorView"/>, an immutable copy taken
+/// under the same lock. The runner reports from the workflow's thread while Blazor renders on its own.
+/// </para>
 /// </remarks>
 /// <param name="runner">Runs one work order.</param>
 /// <param name="logger">Logs a run that fails outright.</param>
@@ -27,7 +31,7 @@ public sealed class FactoryFloor(LineRunner runner, ILogger<FactoryFloor> logger
     private readonly List<string> _waiting = [];
     private LiveRun? _current;
     private LiveRun? _last;
-    private int _finished;
+    private int _dataVersion;
 
     /// <summary>
     /// Raised, on whatever thread changed it, whenever the floor changes. Pages call
@@ -36,23 +40,23 @@ public sealed class FactoryFloor(LineRunner runner, ILogger<FactoryFloor> logger
     public event Action? Changed;
 
     /// <summary>
+    /// The workflow graph as the framework draws it, once a run has built one.
+    /// </summary>
+    public string? WorkflowMermaid => runner.WorkflowMermaid;
+
+    /// <summary>
     /// The floor as it is now: an immutable copy, safe to render.
     /// </summary>
     public FloorView View()
     {
         lock (_lock)
         {
-            return new FloorView([.. _waiting], _current?.View(), _last?.View(), _finished);
+            return new FloorView([.. _waiting], _current?.View(), _last?.View(), _dataVersion);
         }
     }
 
     /// <summary>
-    /// The workflow graph as the framework draws it, once a run has built one.
-    /// </summary>
-    public string? WorkflowMermaid => runner.WorkflowMermaid;
-
-    /// <summary>
-    /// Queues work orders. The analyst's end of the line.
+    /// Queues work orders: the analyst's end of the line.
     /// </summary>
     public void Enqueue(params IEnumerable<string> banks)
     {
@@ -69,13 +73,13 @@ public sealed class FactoryFloor(LineRunner runner, ILogger<FactoryFloor> logger
     }
 
     /// <summary>
-    /// Tells pages that something outside a run changed: the field run, for example.
+    /// Tells pages that the records changed outside a run, for example after the field run.
     /// </summary>
-    public void Touch()
+    public void RecordsChanged()
     {
         lock (_lock)
         {
-            _finished++;
+            _dataVersion++;
         }
 
         Changed?.Invoke();
@@ -104,7 +108,7 @@ public sealed class FactoryFloor(LineRunner runner, ILogger<FactoryFloor> logger
             {
                 _last = _current ?? _last;
                 _current = null;
-                _finished++;
+                _dataVersion++;
             }
 
             Changed?.Invoke();
@@ -120,6 +124,7 @@ public sealed class FactoryFloor(LineRunner runner, ILogger<FactoryFloor> logger
             {
                 case RunStarted started:
                     _current = new LiveRun(started.RunId, started.Bank, started.TraceId, started.StationVersion);
+                    _dataVersion++;
                     break;
 
                 case StationEntered entered when _current is not null:
@@ -159,7 +164,8 @@ public sealed class FactoryFloor(LineRunner runner, ILogger<FactoryFloor> logger
             Visits[station] = Visits.GetValueOrDefault(station) + 1;
         }
 
-        public RunView View() => new(runId, bank, traceId, stationVersion, Active, new Dictionary<string, int>(Visits), [.. Feed], Outcome);
+        public RunView View() =>
+            new(runId, bank, traceId, stationVersion, Active, new Dictionary<string, int>(Visits), [.. Feed], Outcome);
     }
 }
 
@@ -169,8 +175,11 @@ public sealed class FactoryFloor(LineRunner runner, ILogger<FactoryFloor> logger
 /// <param name="Waiting">Work orders queued behind the current run.</param>
 /// <param name="Current">The run in progress, if any.</param>
 /// <param name="Last">The run before it.</param>
-/// <param name="Changes">Counts finished runs and other changes, so pages know when to reload their data.</param>
-public sealed record FloorView(IReadOnlyList<string> Waiting, RunView? Current, RunView? Last, int Changes)
+/// <param name="DataVersion">
+/// Goes up when a run starts or finishes, or the field set runs: pages reload their records only when it moves, not on
+/// every station event.
+/// </param>
+public sealed record FloorView(IReadOnlyList<string> Waiting, RunView? Current, RunView? Last, int DataVersion)
 {
     /// <summary>
     /// The run to draw: the current one, or the last one when the line is idle.

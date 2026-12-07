@@ -61,7 +61,9 @@ public sealed class StationAgents(FactoryOptions options, ChatClientFactory chat
     /// and the result is still an <see cref="AIAgent"/>, so the workflow neither knows nor cares.
     /// </remarks>
     private AIAgent Traced(AIAgent agent) => agent.AsBuilder()
-        .UseOpenTelemetry(LineTelemetry.AgentSourceName, traced => traced.EnableSensitiveData = options.Telemetry.CaptureContent)
+        .UseOpenTelemetry(
+            LineTelemetry.AgentSourceName,
+            traced => traced.EnableSensitiveData = options.Telemetry.CaptureContent)
         .Build();
 
     private string Prompt(string station) => File.ReadAllText(Path.Combine(options.Prompts, $"{station}.md"));

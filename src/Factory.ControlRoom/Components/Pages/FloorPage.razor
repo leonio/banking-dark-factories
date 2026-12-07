@@ -4,6 +4,8 @@
 @inject RunStore Store
 @inject FactoryOptions Options
 
+@* The factory floor: work orders in on the left, the line in the middle, every run below. *@
+
 <PageTitle>Factory floor</PageTitle>
 
 <h1>Factory floor</h1>
@@ -18,18 +20,20 @@
         <ul class="orders">
             @foreach (OrderInfo order in _orders)
             {
-                RunRow? latest = _runs.FirstOrDefault(r => r.Bank == order.Bank && r.Finished);
+                RunRow? latest = _runs.FirstOrDefault(run => run.Bank == order.Bank && run.Finished);
                 <li>
                     <div>
                         <strong>@order.Bank</strong>
                         <small>@order.Samples samples</small>
                     </div>
                     <Outcome Run="latest" />
-                    <button @onclick="() => Floor.Enqueue(order.Bank)" disabled="@Busy(order.Bank)">Run</button>
+                    <button @onclick="() => Floor.Enqueue(order.Bank)" disabled="@IsBusy(order.Bank)">Run</button>
                 </li>
             }
         </ul>
-        <button class="primary wide" @onclick="() => Floor.Enqueue(_orders.Select(o => o.Bank))" disabled="@(_view.Current is not null)">
+        <button class="primary wide"
+                @onclick="() => Floor.Enqueue(_orders.Select(order => order.Bank))"
+                disabled="@(_view.Current is not null)">
             Run all work orders
         </button>
         @if (_view.Waiting.Count > 0)
@@ -49,7 +53,9 @@
                 }
                 else
                 {
-                    <span class="pill @(run.Outcome.Accepted ? "ok" : "bad")">@(run.Outcome.Accepted ? "released" : "stopped")</span>
+                    <span class="pill @(run.Outcome.Accepted ? "ok" : "bad")">
+                        @(run.Outcome.Accepted ? "released" : "stopped")
+                    </span>
                 }
             </h2>
             <LineDiagram Run="run" />
@@ -57,14 +63,14 @@
                 <span>stations <code>@run.StationVersion</code></span>
                 @if (run.TraceId is { } trace)
                 {
-                    <a href="@($"{Options.Telemetry.DashboardUrl.TrimEnd('/')}/traces/detail/{trace}")" target="_blank" rel="noopener">trace ↗</a>
+                    <a href="@Options.Telemetry.TraceUrl(trace)" target="_blank" rel="noopener">trace ↗</a>
                 }
                 <a href="runs/@run.RunId">transcript</a>
             </div>
             <ol class="feed">
-                @foreach (StationReported e in run.Feed.TakeLast(14))
+                @foreach (StationReported report in run.Feed.TakeLast(14))
                 {
-                    <li><span class="chip @e.Station">@e.Station</span> @e.Message</li>
+                    <li><span class="chip @report.Station">@report.Station</span> @report.Message</li>
                 }
             </ol>
         }
@@ -87,23 +93,32 @@
     {
         <table>
             <thead>
-                <tr><th>Run</th><th>Bank</th><th>Outcome</th><th class="num">Submissions</th><th class="num">Tokens</th><th class="num">Cost</th><th>Stations</th><th></th></tr>
+                <tr>
+                    <th>Run</th>
+                    <th>Bank</th>
+                    <th>Outcome</th>
+                    <th class="num">Submissions</th>
+                    <th class="num">Tokens</th>
+                    <th class="num">Cost</th>
+                    <th>Stations</th>
+                    <th></th>
+                </tr>
             </thead>
             <tbody>
-                @foreach (RunRow r in _runs)
+                @foreach (RunRow row in _runs)
                 {
                     <tr>
-                        <td><a href="runs/@r.RunId">@r.RunId</a></td>
-                        <td>@r.Bank</td>
-                        <td><Outcome Run="r" /></td>
-                        <td class="num">@r.Submissions</td>
-                        <td class="num">@r.Tokens.ToString("N0", CultureInfo.InvariantCulture)</td>
-                        <td class="num">@r.Cost.ToString("$0.0000", CultureInfo.InvariantCulture)</td>
-                        <td><code>@r.StationVersion</code></td>
+                        <td><a href="runs/@row.RunId">@row.RunId</a></td>
+                        <td>@row.Bank</td>
+                        <td><Outcome Run="row" /></td>
+                        <td class="num">@row.Submissions</td>
+                        <td class="num">@Tokens(row.Tokens)</td>
+                        <td class="num">@Cost(row.Cost)</td>
+                        <td><code>@row.StationVersion</code></td>
                         <td>
-                            @if (r.TraceId is { } trace)
+                            @if (row.TraceId is { } trace)
                             {
-                                <a href="@($"{Options.Telemetry.DashboardUrl.TrimEnd('/')}/traces/detail/{trace}")" target="_blank" rel="noopener">trace ↗</a>
+                                <a href="@Options.Telemetry.TraceUrl(trace)" target="_blank" rel="noopener">trace ↗</a>
                             }
                         </td>
                     </tr>
@@ -116,7 +131,9 @@
 @if (Floor.WorkflowMermaid is { } mermaid)
 {
     <details class="panel">
-        <summary>The workflow as Agent Framework sees it (<code>WorkflowVisualizer.ToMermaidString</code>)</summary>
+        <summary>
+            The workflow as Agent Framework sees it (<code>WorkflowVisualizer.ToMermaidString</code>)
+        </summary>
         <pre>@mermaid</pre>
     </details>
 }
@@ -127,16 +144,21 @@
     private List<OrderInfo> _orders = [];
     private IReadOnlyList<RunRow> _runs = [];
     private FloorView _view = new([], null, null, 0);
-    private int _changes = -1;
+    private int _dataVersion = -1;
 
     protected override void OnInitialized()
     {
-        _orders = [.. WorkOrder.List(Options.WorkOrders).Select(bank => new OrderInfo(bank, WorkOrder.Load(Options.WorkOrders, bank).Samples.Count))];
+        _orders =
+        [
+            .. WorkOrder.List(Options.WorkOrders)
+                .Select(bank => new OrderInfo(bank, WorkOrder.Load(Options.WorkOrders, bank).Samples.Count)),
+        ];
+
         Refresh();
         Floor.Changed += OnChanged;
     }
 
-    private bool Busy(string bank) => _view.Current?.Bank == bank || _view.Waiting.Contains(bank);
+    private bool IsBusy(string bank) => _view.Current?.Bank == bank || _view.Waiting.Contains(bank);
 
     private void OnChanged() => InvokeAsync(() =>
     {
@@ -144,13 +166,14 @@
         StateHasChanged();
     });
 
+    // The live view on every event; the runs table only when a run starts or finishes.
     private void Refresh()
     {
         _view = Floor.View();
-        if (_view.Changes != _changes || _view.Current is not null)
+        if (_view.DataVersion != _dataVersion)
         {
             _runs = Store.Runs();
-            _changes = _view.Changes;
+            _dataVersion = _view.DataVersion;
         }
     }
 

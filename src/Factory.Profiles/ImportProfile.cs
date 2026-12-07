@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -68,7 +69,8 @@ public sealed record ImportProfile
     /// <summary>
     /// The thousands separator in amounts, if the bank uses one.
     /// </summary>
-    [Description("The thousands separator in amounts (\".\", \",\", \" \" or \"'\"), or null when the bank uses none.")]
+    [Description("The thousands separator in amounts (\".\", \",\", \" \" or \"'\"), "
+        + "or null when the bank uses none.")]
     public string? ThousandsSeparator { get; init; }
 
     /// <summary>
@@ -102,7 +104,10 @@ public sealed record ImportProfile
     /// <param name="profile">The profile, when there are no problems.</param>
     /// <param name="problems">What is wrong with it, in words a developer (model or person) can act on.</param>
     /// <returns>True when the profile can be used.</returns>
-    public static bool TryParse(string json, out ImportProfile? profile, out IReadOnlyList<string> problems)
+    public static bool TryParse(
+        string json,
+        [NotNullWhen(true)] out ImportProfile? profile,
+        out IReadOnlyList<string> problems)
     {
         try
         {
@@ -163,7 +168,10 @@ public sealed record ImportProfile
             problems.Add("dateFormats needs at least one format.");
         }
 
-        problems.AddRange(DateFormats.Where(format => !IsDateFormat(format)).Select(format => $"'{format}' is not a usable date format."));
+        foreach (string format in DateFormats.Where(format => !IsDateFormat(format)))
+        {
+            problems.Add($"'{format}' is not a usable date format.");
+        }
 
         if (DecimalSeparator is not ("." or ","))
         {
@@ -173,7 +181,8 @@ public sealed record ImportProfile
         if (ThousandsSeparator is { Length: > 0 } thousands
             && (thousands is not ("." or "," or " " or "'") || thousands == DecimalSeparator))
         {
-            problems.Add("thousandsSeparator must be \".\", \",\", \" \" or \"'\", different from the decimal separator, or null.");
+            problems.Add("thousandsSeparator must be \".\", \",\", \" \" or \"'\", "
+                + "different from the decimal separator, or null.");
         }
 
         if (OnBadRow is not (BadRow.Reject or BadRow.Skip))
@@ -191,7 +200,9 @@ public sealed record ImportProfile
         try
         {
             string text = probe.ToString(format, CultureInfo.InvariantCulture);
-            return DateOnly.TryParseExact(text, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly back) && back == probe;
+            bool readBack = DateOnly.TryParseExact(
+                text, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly back);
+            return readBack && back == probe;
         }
         catch (FormatException)
         {

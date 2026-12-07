@@ -98,7 +98,9 @@ public sealed class MeteredChatClient(IChatClient inner, TokenMeter meter) : Del
     {
         meter.EnsureWithinBudget();
         UsageDetails? usage = null;
-        await foreach (ChatResponseUpdate update in base.GetStreamingResponseAsync(messages, options, cancellationToken))
+        IAsyncEnumerable<ChatResponseUpdate> updates =
+            base.GetStreamingResponseAsync(messages, options, cancellationToken);
+        await foreach (ChatResponseUpdate update in updates)
         {
             // Streaming responses report usage as a UsageContent item, usually in the last update.
             foreach (AIContent content in update.Contents)

@@ -33,16 +33,23 @@ public sealed record WorkOrder(string Bank, string Brief, IReadOnlyList<TestCase
     public static WorkOrder Load(string folder, string bank)
     {
         string dir = Path.Combine(folder, bank);
-        return new WorkOrder(bank, File.ReadAllText(Path.Combine(dir, "work-order.md")), TestCase.LoadFolder(Path.Combine(dir, "samples")));
+        string brief = File.ReadAllText(Path.Combine(dir, "work-order.md"));
+        return new WorkOrder(bank, brief, TestCase.LoadFolder(Path.Combine(dir, "samples")));
     }
 
     /// <summary>
     /// The first lines of a sample, with tabs made visible, for a prompt.
     /// </summary>
-    public static string Preview(TestCase sample, int maxLines = 12) =>
-        $"### {sample.Name}.csv\n```\n"
-        + string.Join("\n", sample.Csv.ReplaceLineEndings("\n").Split('\n').Take(maxLines).Select(line => line.Replace("\t", "<TAB>")))
-        + "\n```";
+    public static string Preview(TestCase sample, int maxLines = 12)
+    {
+        IEnumerable<string> lines = sample.Csv
+            .ReplaceLineEndings("\n")
+            .Split('\n')
+            .Take(maxLines)
+            .Select(line => line.Replace("\t", "<TAB>", StringComparison.Ordinal));
+
+        return $"### {sample.Name}.csv\n```\n{string.Join("\n", lines)}\n```";
+    }
 }
 
 /// <summary>

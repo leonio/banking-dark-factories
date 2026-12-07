@@ -3,6 +3,8 @@
 @inject VerifierClient Verifier
 @inject FactoryFloor Floor
 
+@* The gauge: its calibration, its blind spots, and the field run with the escapes it finds. *@
+
 <PageTitle>Verifier</PageTitle>
 
 <h1>The verifier <span class="who">the verifier team's service</span></h1>
@@ -13,49 +15,54 @@
 
 @if (_board is null)
 {
-    <section class="panel"><p class="muted">@(_loading ? "Asking the verifier…" : "The verifier cannot be reached.")</p></section>
+    <section class="panel">
+        <p class="muted">@(_loading ? "Asking the verifier…" : "The verifier cannot be reached.")</p>
+    </section>
 }
 else
 {
-    CalibrationView c = _board.Calibration;
+    CalibrationView calibration = _board.Calibration;
     <div class="cards">
-        <div class="card big @(c.Calibrated ? "ok" : "bad")">
+        <div class="card big @(calibration.Calibrated ? "ok" : "bad")">
             <span class="label">Calibration</span>
-            <strong>@c.Score.ToString("0%", CultureInfo.InvariantCulture)</strong>
-            <small>@c.Caught of @c.Mutants mutants caught; at least @c.Threshold.ToString("0%", CultureInfo.InvariantCulture) needed. @(c.Calibrated ? "Judging submissions." : "Refusing every submission.")</small>
+            <strong>@Percent(calibration.Score)</strong>
+            <small>
+                @calibration.Caught of @calibration.Mutants mutants caught; at least @Percent(calibration.Threshold)
+                needed. @(calibration.Calibrated ? "Judging submissions." : "Refusing every submission.")
+            </small>
         </div>
         <div class="card">
             <span class="label">Reference profiles</span>
-            <strong>@(c.ReferencesPass ? "pass" : "FAIL")</strong>
+            <strong>@(calibration.ReferencesPass ? "pass" : "FAIL")</strong>
             <small>A hand-written profile per bank must pass its own holdout, or the holdout is wrong.</small>
         </div>
         <div class="card">
             <span class="label">Instruments</span>
-            <strong><code>@c.Fingerprint</code></strong>
-            <small>Calibrated @c.At.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture). It runs again by itself when a case is added.</small>
+            <strong><code>@calibration.Fingerprint</code></strong>
+            <small>Calibrated @Clock(calibration.At). It runs again by itself when a case is added.</small>
         </div>
     </div>
 
-    <section class="panel @(c.Survivors.Count > 0 ? "callout" : "")">
+    <section class="panel @(calibration.Survivors.Count > 0 ? "callout" : "")">
         <h2>Blind spots</h2>
         <p class="muted">
             Mutants are copies of each reference profile with one plausible mistake in them. A mutant the holdout cannot
             tell from the real thing is a blind spot: a mistake that would be accepted.
         </p>
-        @if (c.Survivors.Count == 0)
+        @if (calibration.Survivors.Count == 0)
         {
             <p>None: the holdout catches every mutant.</p>
         }
         else
         {
             <ul class="survivors">
-                @foreach (string survivor in c.Survivors)
+                @foreach (string survivor in calibration.Survivors)
                 {
                     <li>@survivor</li>
                 }
             </ul>
         }
-        @foreach (string problem in c.Problems)
+        @foreach (string problem in calibration.Problems)
         {
             <p class="bad-text">@problem</p>
         }
@@ -64,15 +71,25 @@ else
     <section class="panel">
         <h2>
             Field run
-            <button class="primary" @onclick="RunFieldAsync" disabled="@_running">@(_running ? "Running…" : "Run the field set")</button>
+            <button class="primary" @onclick="RunFieldAsync" disabled="@_running">
+                @(_running ? "Running…" : "Run the field set")
+            </button>
         </h2>
         <p class="muted">
-            Each released profile against next month's exports, which nobody on the line has seen. A failure here is an
-            escape: <strong>severe</strong> when money is silently wrong, <strong>minor</strong> when the file is refused
-            loudly.
+            Each released profile against next month's exports, which nobody on the line has seen. A failure here is
+            an escape: <strong>severe</strong> when money is silently wrong, <strong>minor</strong> when the file is
+            refused loudly.
         </p>
         <table>
-            <thead><tr><th>Bank</th><th class="num">Holdout cases</th><th class="num">Submissions</th><th class="num">Accepted</th><th>Field</th></tr></thead>
+            <thead>
+                <tr>
+                    <th>Bank</th>
+                    <th class="num">Holdout cases</th>
+                    <th class="num">Submissions</th>
+                    <th class="num">Accepted</th>
+                    <th>Field</th>
+                </tr>
+            </thead>
             <tbody>
                 @foreach (BankScoreView bank in _board.Banks)
                 {
@@ -82,14 +99,14 @@ else
                         <td class="num">@bank.Submissions</td>
                         <td class="num">@bank.Accepted</td>
                         <td>
-                            @if (bank.Field is null)
+                            @if (bank.Field is { } field)
                             {
-                                <span class="muted">not run</span>
+                                <span>@field.Passed of @(field.Passed + field.Failed) passed</span>
+                                <small class="muted"> release @field.ReleaseRunId</small>
                             }
                             else
                             {
-                                <span>@bank.Field.Passed of @(bank.Field.Passed + bank.Field.Failed) passed</span>
-                                <small class="muted"> release @bank.Field.ReleaseRunId</small>
+                                <span class="muted">not run</span>
                             }
                         </td>
                     </tr>
@@ -97,13 +114,14 @@ else
             </tbody>
         </table>
 
-        @foreach (BankScoreView bank in _board.Banks.Where(b => b.Field is { Escapes.Count: > 0 }))
+        @foreach (BankScoreView bank in _board.Banks)
         {
-            @foreach (EscapeView escape in bank.Field!.Escapes)
+            @foreach (EscapeView escape in bank.Field?.Escapes ?? [])
             {
                 <div class="escape @(escape.Severity?.ToLowerInvariant())">
                     <span class="pill">@escape.Severity</span>
-                    <strong>@bank.Bank</strong> · @escape.Case <span class="muted">(@string.Join(", ", escape.Tags))</span>
+                    <strong>@bank.Bank</strong> · @escape.Case
+                    <span class="muted">(@string.Join(", ", escape.Tags))</span>
                     <ul>
                         @foreach (string detail in escape.Details)
                         {
@@ -120,7 +138,7 @@ else
     private ScoreboardView? _board;
     private bool _loading = true;
     private bool _running;
-    private int _changes = -1;
+    private int _dataVersion = -1;
 
     protected override async Task OnInitializedAsync()
     {
@@ -130,29 +148,31 @@ else
 
     private async Task LoadAsync()
     {
-        _changes = Floor.View().Changes;
+        _dataVersion = Floor.View().DataVersion;
         _board = await Verifier.ScoreboardAsync(CancellationToken.None);
         _loading = false;
     }
 
+    // The field run answers with the new scoreboard, so this page needs no second fetch; other pages are told.
     private async Task RunFieldAsync()
     {
         _running = true;
         try
         {
             _board = await Verifier.RunFieldAsync(CancellationToken.None);
+            Floor.RecordsChanged();
+            _dataVersion = Floor.View().DataVersion;
         }
         finally
         {
             _running = false;
         }
-
-        Floor.Touch();
     }
 
+    // Reload when a run starts or finishes elsewhere; a field run started from this page has already updated it.
     private void OnChanged()
     {
-        if (Floor.View().Changes != _changes)
+        if (!_running && Floor.View().DataVersion != _dataVersion)
         {
             InvokeAsync(async () =>
             {

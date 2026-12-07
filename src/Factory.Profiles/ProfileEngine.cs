@@ -1,51 +1,26 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text;
 
 namespace Factory.Profiles;
 
 /// <summary>
-/// One transaction, in the bank-neutral shape every profile produces.
-/// </summary>
-/// <param name="Date">The booking date.</param>
-/// <param name="Amount">Positive is money in, negative is money out.</param>
-/// <param name="Description">The purpose, details or payee, trimmed.</param>
-public sealed record Transaction(DateOnly Date, decimal Amount, string Description);
-
-/// <summary>
-/// What applying a profile to a file gives: the transactions, or the reason the file was refused.
-/// </summary>
-/// <param name="Transactions">The transactions, in file order, when the file was read.</param>
-/// <param name="Rejection">Why the file was refused, when it was.</param>
-public sealed record ImportResult(IReadOnlyList<Transaction>? Transactions, string? Rejection)
-{
-    /// <summary>
-    /// True when the file was refused.
-    /// </summary>
-    public bool Rejected => Rejection is not null;
-
-    /// <summary>
-    /// A file that was read.
-    /// </summary>
-    public static ImportResult Read(IReadOnlyList<Transaction> transactions) => new(transactions, null);
-
-    /// <summary>
-    /// A file that was refused.
-    /// </summary>
-    public static ImportResult Refused(string reason) => new(null, reason);
-}
-
-/// <summary>
-/// Applies an <see cref="ImportProfile"/> to a CSV export. The fixed, trusted machine the factory's product runs on.
+/// Applies an <see cref="ImportProfile"/> to a CSV export: the fixed, trusted machine the factory's product runs on.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Hand-written and owned by people, like a machine tool on a real factory floor. The factory tunes it (by writing a
-/// profile); it never rebuilds it. That is what lets both the line and the verifier run a candidate safely: the worst
-/// a bad profile can do is read a file wrongly.
+/// Hand-written and owned by people, like a machine tool on a real factory floor. The factory tunes it by writing a
+/// profile; it never rebuilds it. That is what lets both the line and the verifier run a candidate safely: the worst a
+/// bad profile can do is read a file wrongly.
 /// </para>
 /// <para>
 /// Deliberately literal. The date formats are tried in the order given, a row that cannot be read is handled exactly
-/// as <see cref="ImportProfile.OnBadRow"/> says, and nothing is guessed. If a profile is wrong, the engine is wrong
-/// in the same way every time, which is what lets a test set catch it.
+/// as <see cref="ImportProfile.OnBadRow"/> says, and nothing is guessed. If a profile is wrong, the engine is wrong in
+/// the same way every time, which is what lets a test set catch it.
+/// </para>
+/// <para>
+/// The file is walked line by line with <see cref="MemoryExtensions.EnumerateLines(ReadOnlySpan{char})"/>, which
+/// recognises every kind of line ending and slices the text in place instead of copying it into an array of lines.
 /// </para>
 /// </remarks>
 public static class ProfileEngine
@@ -55,37 +30,38 @@ public static class ProfileEngine
     /// </summary>
     public static ImportResult Import(ImportProfile profile, string csv)
     {
-        string[] lines = csv.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
-        if (lines.Length < profile.HeaderLine)
+        char delimiter = profile.DelimiterChar;
+        SpanLineEnumerator lines = csv.AsSpan().EnumerateLines();
+
+        // Move to the header line. Anything above it is the bank's own preamble: account details, a title, a period.
+        for (int line = 1; line <= profile.HeaderLine; line++)
         {
-            return ImportResult.Refused($"the file has {lines.Length} lines; the header should be on line {profile.HeaderLine}");
+            if (!lines.MoveNext())
+            {
+                return ImportResult.Refused(
+                    $"the file ends before line {profile.HeaderLine}, where the header should be");
+            }
         }
 
         // Columns are found by header name, not position: a bank that adds or reorders columns still reads.
-        string[] header = Split(lines[profile.HeaderLine - 1], profile.DelimiterChar);
-        int Column(string? name) => name is null ? -1 : Array.FindIndex(header, h => h.Equals(name, StringComparison.OrdinalIgnoreCase));
-
-        ProfileColumns columns = profile.Columns;
-        string?[] wanted = [columns.Date, columns.Description, columns.Amount, columns.Debit, columns.Credit];
-        if (wanted.FirstOrDefault(name => name is not null && Column(name) < 0) is { } missing)
+        string[] header = Split(lines.Current, delimiter);
+        if (RowReader.Create(profile, header, out string? missing) is not { } reader)
         {
             return ImportResult.Refused($"the header has no column '{missing}' (it has: {string.Join(", ", header)})");
         }
 
-        var reader = new RowReader(profile, Column(columns.Date), Column(columns.Description),
-            Column(columns.Amount), Column(columns.Debit), Column(columns.Credit));
-
         List<Transaction> transactions = [];
-        for (int index = profile.HeaderLine; index < lines.Length; index++)
+        int lineNumber = profile.HeaderLine;
+        while (lines.MoveNext())
         {
-            if (string.IsNullOrWhiteSpace(lines[index]))
+            lineNumber++;
+            if (lines.Current.IsWhiteSpace())
             {
                 continue;
             }
 
-            string[] fields = Split(lines[index], profile.DelimiterChar);
-            string description = reader.Field(fields, reader.Description);
-            if (profile.SkipRowsStartingWith.Any(prefix => description.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+            string[] fields = Split(lines.Current, delimiter);
+            if (StartsWithAny(reader.Description(fields), profile.SkipRowsStartingWith))
             {
                 continue;
             }
@@ -96,7 +72,7 @@ public static class ProfileEngine
             }
             else if (profile.OnBadRow != BadRow.Skip)
             {
-                return ImportResult.Refused($"line {index + 1}: {problem}");
+                return ImportResult.Refused($"line {lineNumber}: {problem}");
             }
         }
 
@@ -104,12 +80,12 @@ public static class ProfileEngine
     }
 
     /// <summary>
-    /// Splits one line into fields. Double quotes protect delimiters inside a field; <c>""</c> is a quote.
+    /// Splits one line into trimmed fields. Double quotes protect delimiters inside a field; <c>""</c> is a quote.
     /// </summary>
-    public static string[] Split(string line, char delimiter)
+    public static string[] Split(ReadOnlySpan<char> line, char delimiter)
     {
         List<string> fields = [];
-        var field = new System.Text.StringBuilder();
+        var field = new StringBuilder(line.Length);
         bool quoted = false;
 
         for (int i = 0; i < line.Length; i++)
@@ -139,59 +115,118 @@ public static class ProfileEngine
         return [.. fields];
     }
 
-    /// <summary>
-    /// Reads one row once the columns are known.
-    /// </summary>
-    private sealed record RowReader(ImportProfile Profile, int Date, int Description, int Amount, int Debit, int Credit)
+    private static bool StartsWithAny(string text, IReadOnlyList<string> prefixes)
     {
-        public string Field(string[] fields, int index) => index >= 0 && index < fields.Length ? fields[index] : "";
+        foreach (string prefix in prefixes)
+        {
+            if (text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
 
-        public bool TryRead(string[] fields, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Transaction? transaction, out string problem)
+        return false;
+    }
+
+    /// <summary>
+    /// Reads rows once the header has said which column is which. A column the profile does not use is -1.
+    /// </summary>
+    private sealed class RowReader
+    {
+        private readonly ImportProfile _profile;
+        private readonly int _date;
+        private readonly int _description;
+        private readonly int _amount;
+        private readonly int _debit;
+        private readonly int _credit;
+
+        private RowReader(ImportProfile profile, string[] header)
+        {
+            _profile = profile;
+            _date = Find(header, profile.Columns.Date);
+            _description = Find(header, profile.Columns.Description);
+            _amount = Find(header, profile.Columns.Amount);
+            _debit = Find(header, profile.Columns.Debit);
+            _credit = Find(header, profile.Columns.Credit);
+        }
+
+        /// <summary>
+        /// A reader for <paramref name="header"/>, or <see langword="null"/> with the first column the profile names
+        /// that the header does not have.
+        /// </summary>
+        public static RowReader? Create(ImportProfile profile, string[] header, out string? missing)
+        {
+            ProfileColumns columns = profile.Columns;
+            string?[] named = [columns.Date, columns.Description, columns.Amount, columns.Debit, columns.Credit];
+            missing = named.FirstOrDefault(name => name is not null && Find(header, name) < 0);
+            return missing is null ? new RowReader(profile, header) : null;
+        }
+
+        /// <summary>
+        /// The row's description, or empty when the row is too short to have one.
+        /// </summary>
+        public string Description(string[] fields) => Field(fields, _description);
+
+        /// <summary>
+        /// Reads one row into a transaction, or says why it cannot.
+        /// </summary>
+        public bool TryRead(
+            string[] fields,
+            [NotNullWhen(true)] out Transaction? transaction,
+            out string problem)
         {
             transaction = null;
-            string dateText = Field(fields, Date);
+
+            string dateText = Field(fields, _date);
             if (!TryDate(dateText, out DateOnly date))
             {
-                problem = $"'{dateText}' is not a date in {string.Join(" or ", Profile.DateFormats)}";
+                problem = $"'{dateText}' is not a date in {string.Join(" or ", _profile.DateFormats)}";
                 return false;
             }
 
-            decimal amount;
-            if (Amount >= 0)
+            if (!TryAmountOf(fields, out decimal amount, out problem))
             {
-                if (!TryAmount(Field(fields, Amount), out amount, out problem))
-                {
-                    return false;
-                }
-            }
-            else
-            {
-                string debit = Field(fields, Debit);
-                string credit = Field(fields, Credit);
-                if (debit.Length > 0 == credit.Length > 0)
-                {
-                    problem = "exactly one of the money-out and money-in columns must be filled";
-                    return false;
-                }
-
-                if (!TryAmount(debit.Length > 0 ? debit : credit, out decimal value, out problem))
-                {
-                    return false;
-                }
-
-                amount = debit.Length > 0 ? -Math.Abs(value) : Math.Abs(value);
+                return false;
             }
 
-            transaction = new Transaction(date, amount, Field(fields, Description));
-            problem = "";
+            transaction = new Transaction(date, amount, Description(fields));
+            return true;
+        }
+
+        // One signed column, or separate money-out and money-in columns of which exactly one is filled.
+        private bool TryAmountOf(string[] fields, out decimal amount, out string problem)
+        {
+            if (_amount >= 0)
+            {
+                return TryAmount(Field(fields, _amount), out amount, out problem);
+            }
+
+            string debit = Field(fields, _debit);
+            string credit = Field(fields, _credit);
+            bool hasDebit = debit.Length > 0;
+            bool hasCredit = credit.Length > 0;
+            if (hasDebit == hasCredit)
+            {
+                amount = 0;
+                problem = "exactly one of the money-out and money-in columns must be filled";
+                return false;
+            }
+
+            if (!TryAmount(hasDebit ? debit : credit, out decimal value, out problem))
+            {
+                amount = 0;
+                return false;
+            }
+
+            amount = hasDebit ? -Math.Abs(value) : Math.Abs(value);
             return true;
         }
 
         // The formats are tried in the order the profile lists them, and the first that parses wins. A profile that
-        // lists two orders "to be safe" gets exactly what it asked for.
+        // lists both orders "to be safe" gets exactly what it asked for.
         private bool TryDate(string text, out DateOnly date)
         {
-            foreach (string format in Profile.DateFormats)
+            foreach (string format in _profile.DateFormats)
             {
                 if (DateOnly.TryParseExact(text, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
                 {
@@ -203,12 +238,15 @@ public static class ProfileEngine
             return false;
         }
 
-        // Strict on purpose: with a decimal comma, a dot is only allowed as the thousands separator, and the other way
-        // round. "1.250,00" read with the wrong separators fails here instead of becoming 1.25.
+        // Strict on purpose: with a decimal comma, a dot is allowed only as the thousands separator, and the other way
+        // round. "1.250,00" read with the wrong separators fails here instead of quietly becoming 1.25.
         private bool TryAmount(string text, out decimal amount, out string problem)
         {
-            string normal = Profile.ThousandsSeparator is { Length: > 0 } thousands ? text.Replace(thousands, "") : text;
-            char other = Profile.DecimalSeparator == "," ? '.' : ',';
+            string normal = _profile.ThousandsSeparator is { Length: > 0 } thousands
+                ? text.Replace(thousands, "", StringComparison.Ordinal)
+                : text;
+
+            char other = _profile.DecimalSeparator == "," ? '.' : ',';
             if (normal.Contains(other))
             {
                 amount = 0;
@@ -216,8 +254,9 @@ public static class ProfileEngine
                 return false;
             }
 
-            normal = normal.Replace(Profile.DecimalSeparator, ".");
-            if (decimal.TryParse(normal, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out amount))
+            normal = normal.Replace(_profile.DecimalSeparator, ".", StringComparison.Ordinal);
+            const NumberStyles style = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+            if (decimal.TryParse(normal, style, CultureInfo.InvariantCulture, out amount))
             {
                 problem = "";
                 return true;
@@ -226,5 +265,12 @@ public static class ProfileEngine
             problem = $"'{text}' is not an amount";
             return false;
         }
+
+        private static string Field(string[] fields, int index) =>
+            index >= 0 && index < fields.Length ? fields[index] : "";
+
+        private static int Find(string[] header, string? name) => name is null
+            ? -1
+            : Array.FindIndex(header, column => column.Equals(name, StringComparison.OrdinalIgnoreCase));
     }
 }

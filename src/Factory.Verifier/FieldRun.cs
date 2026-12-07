@@ -30,7 +30,11 @@ public sealed record ReleasePointer(string RunId, string Bank, DateTimeOffset Ac
 /// <param name="store">Where field runs are recorded.</param>
 /// <param name="options">Where the releases are.</param>
 /// <param name="logger">Logs each escape.</param>
-public sealed class FieldRun(Instruments instruments, VerifierStore store, VerifierOptions options, ILogger<FieldRun> logger)
+public sealed class FieldRun(
+    Instruments instruments,
+    VerifierStore store,
+    VerifierOptions options,
+    ILogger<FieldRun> logger)
 {
     /// <summary>
     /// Runs the field set for every bank that has a release.
@@ -38,50 +42,78 @@ public sealed class FieldRun(Instruments instruments, VerifierStore store, Verif
     /// <returns>The banks that were run.</returns>
     public IReadOnlyList<string> Run()
     {
-        using Activity? run = VerifierTelemetry.Source.StartActivity("field run");
-        List<string> ran = [];
+        using Activity? span = VerifierTelemetry.Source.StartActivity("field run");
+        return [.. instruments.Banks().Where(RunBank)];
+    }
 
-        foreach (string bank in instruments.Banks())
+    // Runs one bank's field set against its latest release. False when the bank has no usable release yet.
+    private bool RunBank(string bank)
+    {
+        string latest = Path.Combine(options.Releases, bank, "latest.json");
+        if (!File.Exists(latest))
         {
-            string latest = Path.Combine(options.Releases, bank, "latest.json");
-            if (!File.Exists(latest))
-            {
-                continue;
-            }
-
-            ReleasePointer release = JsonSerializer.Deserialize(File.ReadAllText(latest), VerifierJson.Default.ReleasePointer)!;
-            string json = File.ReadAllText(Path.Combine(options.Releases, bank, release.RunId, "profile.json"));
-            if (!ImportProfile.TryParse(json, out ImportProfile? profile, out IReadOnlyList<string> problems))
-            {
-                logger.LogError("The released profile for {Bank} ({Release}) is invalid: {Problems}", bank, release.RunId, problems);
-                continue;
-            }
-
-            List<CaseResult> results = [];
-            foreach (TestCase testCase in instruments.Field(bank))
-            {
-                using Activity? span = VerifierTelemetry.Source.StartActivity($"case field {bank}/{testCase.Name}");
-                CaseResult result = Bench.RunCase(profile!, testCase);
-                span?.SetTag("verifier.outcome", result.Outcome.ToString());
-                span?.SetTag("verifier.severity", result.Severity?.ToString());
-                results.Add(result);
-
-                if (!result.Passed)
-                {
-                    VerifierTelemetry.Escapes.Add(1, new("factory.bank", bank), new("verifier.severity", result.Severity.ToString()));
-                    logger.LogWarning(
-                        "ESCAPE [{Severity}] {Bank} {Case} ({Tags}): {Outcome}. {Details}",
-                        result.Severity, bank, testCase.Name, string.Join(", ", testCase.Tags), result.Outcome,
-                        string.Join("; ", result.Details));
-                }
-            }
-
-            store.RecordFieldRun(bank, release.RunId, results);
-            logger.LogInformation("Field run {Bank}, release {Release}: {Passed} of {Total} passed",
-                bank, release.RunId, results.PassedCount, results.Count);
-            ran.Add(bank);
+            return false;
         }
 
-        return ran;
+        ReleasePointer release = ReadPointer(latest);
+        string json = File.ReadAllText(Path.Combine(options.Releases, bank, release.RunId, "profile.json"));
+        if (!ImportProfile.TryParse(json, out ImportProfile? profile, out IReadOnlyList<string> problems))
+        {
+            logger.LogError(
+                "The released profile for {Bank} ({Release}) is invalid: {Problems}", bank, release.RunId, problems);
+            return false;
+        }
+
+        List<CaseResult> results = [];
+        foreach (TestCase testCase in instruments.Field(bank))
+        {
+            CaseResult result = RunFieldCase(bank, profile, testCase);
+            results.Add(result);
+            if (!result.Passed)
+            {
+                ReportEscape(bank, result);
+            }
+        }
+
+        store.RecordFieldRun(bank, release.RunId, results);
+        logger.LogInformation(
+            "Field run {Bank}, release {Release}: {Passed} of {Total} passed",
+            bank,
+            release.RunId,
+            results.PassedCount,
+            results.Count);
+        return true;
+    }
+
+    // Field cases are named in their spans: unlike the holdout, the field set is no secret once it has been used.
+    private static CaseResult RunFieldCase(string bank, ImportProfile profile, TestCase testCase)
+    {
+        using Activity? span = VerifierTelemetry.Source.StartActivity($"case field {bank}/{testCase.Name}");
+        CaseResult result = Bench.RunCase(profile, testCase);
+        span?.SetTag("verifier.outcome", result.Outcome.ToString());
+        span?.SetTag("verifier.severity", result.Severity?.ToString());
+        return result;
+    }
+
+    private void ReportEscape(string bank, CaseResult escape)
+    {
+        VerifierTelemetry.Escapes.Add(
+            1, new("factory.bank", bank), new("verifier.severity", escape.Severity.ToString()));
+
+        logger.LogWarning(
+            "ESCAPE [{Severity}] {Bank} {Case} ({Tags}): {Outcome}. {Details}",
+            escape.Severity,
+            bank,
+            escape.Case.Name,
+            string.Join(", ", escape.Case.Tags),
+            escape.Outcome,
+            string.Join("; ", escape.Details));
+    }
+
+    private static ReleasePointer ReadPointer(string path)
+    {
+        using FileStream json = File.OpenRead(path);
+        return JsonSerializer.Deserialize(json, VerifierJson.Default.ReleasePointer)
+            ?? throw new InvalidDataException($"{path} is empty.");
     }
 }
